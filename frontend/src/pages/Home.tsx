@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -27,7 +27,7 @@ import CompanyLogo from '@/components/CompanyLogo';
 import CatalogFreshness from '@/components/CatalogFreshness';
 import HomeJobPreview from '@/components/home/HomeJobPreview';
 import { CATEGORY_LABELS } from '@/components/jobs/jobsData';
-import { locationLabel } from '@/lib/locations';
+import { findLocationMatches, locationLabel, resolveLocation } from '@/lib/locations';
 
 const roleIcons = {
   software: Code2,
@@ -51,7 +51,16 @@ export default function Home() {
   const [search, setSearch] = useState('');
   const [location, setLocation] = useState('');
   const [locationError, setLocationError] = useState('');
+  const locationInput = useRef<HTMLInputElement>(null);
   const { data, isLoading, isError, refetch } = useJobsCatalog();
+  const cities = data?.facets.cities || [];
+  const resolvedLocation = resolveLocation(location, cities, data?.cityLabels, data?.cityAliases);
+  const locationChoices = location.trim() && !resolvedLocation
+    ? findLocationMatches(location, cities, data?.cityLabels, data?.cityAliases) : [];
+  const setLocationText = (value: string) => {
+    setLocation(value);
+    setLocationError('');
+  };
   const roles = Object.entries(data?.categoryCounts || {})
     .filter(([slug, count]) => slug !== 'other' && count > 0 && Object.hasOwn(CATEGORY_LABELS, slug))
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -63,20 +72,11 @@ export default function Home() {
     event.preventDefault();
     const params = new URLSearchParams();
     if (search.trim()) params.set('search', search.trim());
-    if (location.trim()) {
-      const needle = location.trim().toLocaleLowerCase();
-      const cities = data?.facets.cities || [];
-      const exact = cities.find((city) =>
-        [city, data?.cityLabels[city], locationLabel(city, data?.cityLabels)].some(
-          (label) => label?.toLocaleLowerCase() === needle,
-        ),
-      );
-      if (!exact) {
-        setLocationError('Choose a location from the suggestions, or leave this field empty.');
-        return;
-      }
-      params.set('city', exact);
+    if (location.trim() && !resolvedLocation) {
+      setLocationError('Choose a location from the suggestions, or leave this field empty.');
+      return;
     }
+    if (resolvedLocation) params.set('city', resolvedLocation);
     posthog.capture('home_search_submitted', {
       has_keyword: !!search.trim(),
       has_location: !!location.trim(),
@@ -112,7 +112,7 @@ export default function Home() {
               <label htmlFor="home-search" className="mb-1.5 block text-left text-xs font-semibold text-ink">
                 What are you looking for?
               </label>
-              <JobSearchInput id="home-search" value={search} onChange={setSearch} label="Job title, skill or company" placeholder="Job title, skill or company" />
+              <JobSearchInput id="home-search" value={search} onChange={setSearch} label="Job title, skill or company" placeholder="Job title, skill or company" scope={resolvedLocation ? { city: [resolvedLocation] } : undefined} />
             </div>
             <div className="mt-3 min-w-0 sm:mt-0 sm:w-[30%]">
               <label
@@ -127,13 +127,11 @@ export default function Home() {
                   aria-hidden="true"
                 />
                 <Input
+                  ref={locationInput}
                   id="home-location"
                   list="home-locations"
                   value={location}
-                  onChange={(event) => {
-                    setLocation(event.target.value);
-                    setLocationError('');
-                  }}
+                  onChange={(event) => setLocationText(event.target.value)}
                   placeholder="Anywhere in Israel"
                   disabled={!data}
                   aria-invalid={!!locationError}
@@ -158,6 +156,13 @@ export default function Home() {
                 {locationError}
               </p>
             )}
+            {locationChoices.length > 1 && <ul aria-label="Matching locations" className="mt-2 flex flex-wrap gap-2 sm:basis-full">
+              {locationChoices.map(city => <li key={city}>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setLocationText(city); locationInput.current?.focus(); }}>
+                  <bdi>{locationLabel(city, data?.cityLabels)}</bdi>
+                </Button>
+              </li>)}
+            </ul>}
           </form>
           <div className="mx-auto mt-4 flex max-w-4xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
             <span className="text-muted">Try:</span>

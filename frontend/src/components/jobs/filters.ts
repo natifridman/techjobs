@@ -1,8 +1,9 @@
 import { CATEGORY_LABELS, REGION_LABELS } from './jobsData';
-import type { JobsQuery } from '@/api/jobs';
+import { readJobsSort, type JobsCatalog, type JobsQuery, type JobsSort } from '@/api/jobs';
+import { resolveLocation } from '@/lib/locations';
 
 export interface Filters {
-  sort?: 'balanced' | 'recent';
+  sort?: JobsSort;
   search: string;
   jobCategories: string[];
   workModels: string[];
@@ -23,17 +24,21 @@ export const EMPLOYMENT_TYPES = ['full-time', 'part-time', 'student', 'intern', 
 export const SENIORITIES = ['intern', 'junior', 'senior', 'staff', 'principal', 'lead', 'manager'];
 export type ListFilter = keyof Omit<Filters, 'search' | 'showClosed' | 'sort'>;
 
-export function readJobsFilters(params: URLSearchParams, cities?: string[]) {
+export function readJobsFilters(params: URLSearchParams, catalog?: Pick<JobsCatalog, 'facets' | 'cityLabels' | 'cityAliases'>) {
   const values = (key: string, allowed?: string[]) => [...new Set(params.getAll(key))]
     .filter(value => value && (!allowed || allowed.includes(value))).sort();
+  const cities = values('city');
+  const resolvedCities = catalog ? cities.map(city =>
+    resolveLocation(city, catalog.facets.cities, catalog.cityLabels, catalog.cityAliases),
+  ).filter((city): city is string => city !== undefined) : cities;
   const pageValue = params.get('page') || '1';
   const page = /^\d+$/.test(pageValue) && Number.isSafeInteger(Number(pageValue)) && Number(pageValue) > 0
     ? Number(pageValue) : 1;
   const filters: Filters = {
-    sort: params.get('sort') === 'recent' ? 'recent' : 'balanced',
-    search: params.get('search') || '',
+    sort: readJobsSort(params.get('sort')),
+    search: params.get('search')?.trim() || '',
     jobCategories: values('category', Object.keys(CATEGORY_LABELS)),
-    cities: values('city', cities),
+    cities: [...new Set(resolvedCities)].sort(),
     regions: values('region', Object.keys(REGION_LABELS)),
     workModels: values('workModel', WORK_MODELS),
     employmentTypes: values('employmentType', EMPLOYMENT_TYPES),

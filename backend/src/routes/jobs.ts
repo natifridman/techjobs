@@ -1,7 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import { requireAuth } from './auth';
 import { jobsService, JobsUnavailable } from '../jobs/service';
-import { buildCatalog, suggestJobTitles, filterJobs, InvalidJobsQuery, parseJobsQuery } from '../jobs/query';
+import { buildCompanyMatches } from '../jobs/companyMatches';
+import { buildCatalog, suggestJobCorrection, suggestJobTitles, filterJobs, InvalidJobsQuery, parseJobsQuery } from '../jobs/query';
 import { csvFileName, jobsToCsv } from '../jobs/exportCsv';
 
 export const GUEST_PREVIEW_LIMIT = 10;
@@ -24,19 +25,29 @@ function fail(error: unknown, res: Response) {
 }
 
 router.get('/suggestions', async (req, res) => {
- try {
-  const q=req.query.q;
-  if(typeof q!=='string'||q.length>80)return res.status(400).json({code:'INVALID_QUERY',error:'Invalid suggestion query'});
-  if(q.trim().length<2)return res.json({suggestions:[]});
-  const {payload}=await jobsService.getSnapshot();
-  return res.json({suggestions:suggestJobTitles(payload,q)});
- }catch(error){return fail(error,res);}
+  try {
+    const q = req.query.q;
+    if (typeof q !== 'string' || q.length > 80) throw new InvalidJobsQuery('Invalid suggestion query');
+    const { filters } = parseJobsQuery({ ...req.query, search: q });
+    if (q.trim().length < 2) return res.json({ suggestions: [] });
+    const { payload } = await jobsService.getSnapshot();
+    return res.json({ suggestions: suggestJobTitles(payload, filters) });
+  } catch (error) { return fail(error, res); }
 });
 
 router.get('/catalog', async (_req, res) => {
   try {
     const { payload, stale } = await jobsService.getSnapshot();
     return res.json(buildCatalog(payload, stale));
+  } catch (error) { return fail(error, res); }
+});
+
+router.get('/company-matches', async (req, res) => {
+  try {
+    const { search, category, city } = req.query;
+    const { filters } = parseJobsQuery({ search, category, city });
+    const { payload, stale } = await jobsService.getSnapshot();
+    return res.json(buildCompanyMatches(payload, stale, filters));
   } catch (error) { return fail(error, res); }
 });
 
@@ -59,6 +70,7 @@ router.get('/', async (req: Request, res: Response) => {
     }
     const { payload, stale } = await jobsService.getSnapshot();
     const matching = filterJobs(payload, filters);
+    const correction = !matching.length && filters.search ? suggestJobCorrection(payload, filters) : undefined;
     const pageSize = authenticated ? AUTHENTICATED_PAGE_SIZE : GUEST_PREVIEW_LIMIT;
     const start = (page - 1) * pageSize;
     return res.json({
@@ -66,7 +78,7 @@ router.get('/', async (req: Request, res: Response) => {
       access: authenticated ? 'authenticated' : 'guest',
       previewLimit: authenticated ? null : GUEST_PREVIEW_LIMIT,
       requiresAuth: !authenticated && matching.length > GUEST_PREVIEW_LIMIT,
-      updatedAt: payload.updatedAt, stale,
+      updatedAt: payload.updatedAt, stale, correction,
     });
   } catch (error) { return fail(error, res); }
 });

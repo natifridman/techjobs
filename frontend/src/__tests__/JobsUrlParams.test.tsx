@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Link, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Link, parsePath, useLocation, useNavigate } from 'react-router-dom';
 import Jobs from '@/pages/Jobs';
 import CompanyProfile from '@/pages/CompanyProfile';
 import { parseJobsPayload, type Job } from '@/components/jobs/jobsData';
@@ -22,17 +22,19 @@ function mockApi(
     id: name, name, website_url: `https://${name.toLowerCase()}.example/`,
   }),
   companyWebsites: Record<string, string | null> = {},
+  options: { cityAliases?: Record<string, string[]>; corrections?: Record<string, string> } = {},
 ) {
   const calls: URL[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), 'https://example.test'); calls.push(url);
     if (url.pathname.includes('/saved-jobs')) return { ok: false, status: 401, json: async () => ({}) } as Response;
     if (url.pathname === '/auth/me') return { ok: true, json: async () => ({ authenticated: false, user: null }) } as Response;
+    if (url.pathname.endsWith('/suggestions')) return Response.json({ suggestions: [] });
     if (url.pathname.startsWith('/api/companies/by-name/')) {
       return companyResponse(decodeURIComponent(url.pathname.slice('/api/companies/by-name/'.length)));
     }
     if (url.pathname.endsWith('/catalog')) return { ok: true, json: async () => ({
-      updatedAt: '2026-10-18', stale: false, cityLabels, facets: { cities: [...new Set(rows.flatMap(job => job.cities))] },
+      updatedAt: '2026-10-18', stale: false, cityLabels, cityAliases: options.cityAliases, facets: { cities: [...new Set(rows.flatMap(job => job.cities))] },
       stats: { jobs: rows.length, companies: 2, cities: 2 },
       companies: [...new Set(rows.map(job => job.company))].map(name => ({
         name, websiteUrl: companyWebsites[name], jobCount: rows.filter(job => job.company === name).length,
@@ -45,6 +47,7 @@ function mockApi(
       && (!p.has('city') || job.cities.some(city => p.getAll('city').includes(city)))
       && (!p.get('search') || `${job.title} ${job.company}`.toLowerCase().includes(p.get('search')!.toLowerCase())));
     return { ok: true, json: async () => ({ jobs: filtered.slice(0, 10), total: filtered.length, page: 1, pageSize: 10,
+      correction: filtered.length ? undefined : options.corrections?.[p.get('search') || ''],
       previewLimit: 10, access: 'guest', requiresAuth: filtered.length > 10, stale: false, updatedAt: '2026-10-18' }) } as Response;
   })); return calls;
 }
@@ -52,10 +55,12 @@ function Navigation() {
   const location = useLocation(); const navigate = useNavigate();
   return <><Link to="/jobs">plain-jobs</Link><Link to="/companyprofile?name=B">Company B</Link><Link to="/companyprofile?name=C">Company C</Link><button onClick={() => navigate(-1)}>Back in history</button><output data-testid="location">{location.pathname}{location.search}{location.hash}</output></>;
 }
-function renderJobs(route: string, profile = false) {
+function renderJobs(route: string, profile = false, directoryUrl?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[route]}><Navigation />{profile ? <CompanyProfile /> : <Jobs />}</MemoryRouter></QueryClientProvider>);
+  const entry = directoryUrl ? { ...parsePath(route), state: { directoryUrl } } : route;
+  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[entry]}><Navigation />{profile ? <CompanyProfile /> : <Jobs />}</MemoryRouter></QueryClientProvider>);
 }
+const getKeywordInput = () => screen.getByRole('combobox', { name: /Search jobs, companies, or keywords|Search this company's jobs/ });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); LOGIN.mockReset(); localStorage.clear(); });
 
 describe('Jobs URL params', () => {
@@ -122,8 +127,34 @@ describe('Jobs URL params', () => {
     // Results can settle before the catalog-driven URL replacement commits.
     await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('city='));
   });
+  it.each([
+    ['/jobs', 'TLV'], ['/jobs', 'תל אביב'], ['/company?name=A', 'TLV'], ['/company?name=A', 'תל אביב'],
+  ])('keeps %s scoped to %s from the first jobs request', async (route, alias) => {
+    const rows = JOBS.map(job => ({ ...job, company: 'A' }));
+    const calls = mockApi(rows, undefined, undefined, {}, { cityAliases: { 'Tel Aviv': ['TLV'] } });
+    const profile = route.startsWith('/company');
+    const params = new URLSearchParams({ city: alias });
+    renderJobs(route + (profile ? '&' : '?') + params, profile);
+    await screen.findByRole('article', { name: 'Backend Engineer at A' });
+    expect(screen.queryByRole('article', { name: 'Product Designer at A' })).toBeNull();
+    const expectedUrl = route + (profile ? '&' : '?') + 'city=Tel+Aviv';
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(expectedUrl));
+    const requests = calls.filter(url => url.pathname === '/api/jobs');
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.map(url => url.searchParams.getAll('city'))).toEqual(requests.map(() => ['Tel Aviv']));
+  });
   it('keeps a valid city parameter', async () => {
     mockApi(); renderJobs('/jobs?city=Tel Aviv'); await screen.findByText('Backend Engineer'); expect(screen.queryByText('Product Designer')).toBeNull();
+  });
+  it('finds and applies canonical cities from aliases in the sidebar', async () => {
+    mockApi(undefined, undefined, undefined, {}, { cityAliases: { 'Tel Aviv': ['TLV'] } });
+    renderJobs('/jobs');
+    await screen.findByText('Backend Engineer');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find a city' }), { target: { value: 'tlv' } });
+    expect(screen.queryByRole('checkbox', { name: 'Haifa / חיפה' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Tel Aviv / תל אביב' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('city=Tel+Aviv'));
+    await waitFor(() => expect(screen.queryByText('Product Designer')).not.toBeInTheDocument());
   });
   it('keeps valid canonical cities missing from the translation table', async () => {
     mockApi([{ ...JOBS[0], cities: ['Ashdod'] }, JOBS[1]], { Haifa: 'חיפה' }); renderJobs('/jobs?city=Ashdod'); await screen.findByText('Backend Engineer');
@@ -140,14 +171,16 @@ describe('Jobs URL params', () => {
   });
   it('debounces keywords into the URL and resets a guest page to one', async () => {
     mockApi(); renderJobs('/jobs?page=3'); await screen.findByText('Backend Engineer'); expect(screen.getByTestId('location').textContent).not.toContain('page=');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Designer' } }); expect(screen.getByTestId('location').textContent).not.toContain('search=Designer');
+    expect(screen.getByLabelText('Sort jobs')).toHaveDisplayValue('Employer variety (default)');
+    fireEvent.change(getKeywordInput(), { target: { value: 'Designer' } }); expect(screen.getByTestId('location').textContent).not.toContain('search=Designer');
     await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('search=Designer')); await waitFor(() => expect(screen.queryByText('Backend Engineer')).toBeNull());
+    expect(screen.getByLabelText('Sort jobs')).toHaveDisplayValue('Best match (default)');
   });
   it.each([false, true])('preserves word separators across paused typing (company profile: %s)', async profile => {
     mockApi(); renderJobs(profile ? '/companyprofile?name=A' : '/jobs', profile);
     await screen.findByText('Backend Engineer');
     const user = userEvent.setup({ delay: 40 });
-    const searchbox = screen.getByRole('searchbox');
+    const searchbox = getKeywordInput();
     await user.type(searchbox, 'software ');
     await act(() => new Promise(resolve => setTimeout(resolve, 300)));
     expect(screen.getByTestId('location')).toHaveTextContent('search=software');
@@ -162,12 +195,24 @@ describe('Jobs URL params', () => {
   });
   it('clears search, company and all chips together', async () => {
     mockApi(); renderJobs('/jobs?search=Engineer&category=software&company=A'); await screen.findByText('Backend Engineer');
-    fireEvent.click(screen.getByRole('button', { name: /Clear all/ })); await screen.findByText('Product Designer'); expect(screen.getByTestId('location').textContent).toBe('/jobs'); expect(screen.getByRole('searchbox')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: /Clear all/ })); await screen.findByText('Product Designer'); expect(screen.getByTestId('location').textContent).toBe('/jobs'); expect(getKeywordInput()).toHaveValue('');
+  });
+  it('applies a correction and clears only the keyword from the empty state', async () => {
+    mockApi(undefined, undefined, undefined, {}, { corrections: { Enginer: 'Engineer' } });
+    renderJobs('/jobs?search=Enginer&company=A&sort=balanced&category=software&city=Tel+Aviv&workModel=remote');
+    fireEvent.click(await screen.findByRole('button', { name: 'Did you mean Engineer?' }));
+    await screen.findByText('Backend Engineer');
+    expect(screen.getByTestId('location')).toHaveTextContent('/jobs?search=Engineer&company=A&sort=balanced&category=software&city=Tel+Aviv&workModel=remote');
+    fireEvent.click(screen.getByRole('button', { name: 'Back in history' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear keyword' }));
+    await screen.findByText('Backend Engineer');
+    expect(screen.getByTestId('location')).toHaveTextContent('/jobs?company=A&sort=balanced&category=software&city=Tel+Aviv&workModel=remote');
+    expect(getKeywordInput()).toHaveValue('');
   });
   it('restores company search on history navigation and cancels pending edits', async () => {
     const calls = mockApi(); renderJobs('/companyprofile?name=A', true);
     await screen.findByText('Backend Engineer');
-    const searchbox = screen.getByRole('searchbox', { name: "Search this company's jobs" });
+    const searchbox = getKeywordInput();
     fireEvent.change(searchbox, { target: { value: 'Engineer' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('search=Engineer'));
     fireEvent.change(searchbox, { target: { value: 'stale draft' } });
@@ -177,6 +222,22 @@ describe('Jobs URL params', () => {
     fireEvent.change(searchbox, { target: { value: 'Backend' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('search=Backend'));
     expect(calls.some(url => url.searchParams.get('search') === 'stale draft')).toBe(false);
+  });
+  it('uses the directory filters for company results, suggestions, and keyword changes', async () => {
+    const calls = mockApi();
+    const directoryUrl = '/companies?search=Backend&category=software&city=Tel+Aviv&sort=name&page=2';
+    renderJobs('/company?name=A&search=Backend&sort=recent&category=design&category=software&city=Haifa&city=Tel+Aviv', true, directoryUrl);
+    await screen.findByText('Backend Engineer');
+    const input = getKeywordInput();
+    fireEvent.focus(input);
+    const scope = 'company=A&category=design&category=software&city=Haifa&city=Tel+Aviv';
+    await waitFor(() => expect(calls.some(url => url.pathname === '/api/jobs/suggestions' && url.search === `?${scope}&q=Backend`)).toBe(true));
+    fireEvent.change(input, { target: { value: 'bogus query' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear keyword' }));
+    await screen.findByText('Backend Engineer');
+    expect(screen.getByRole('link', { name: 'All companies' })).toHaveAttribute('href', directoryUrl);
+    expect(screen.getByTestId('location')).toHaveTextContent('/company?name=A&sort=recent&category=design&category=software&city=Haifa&city=Tel+Aviv');
+    expect(calls.some(url => url.pathname === '/api/jobs' && url.search === '?company=A&sort=recent&category=design&category=software&city=Haifa&city=Tel+Aviv')).toBe(true);
   });
 });
 
@@ -221,7 +282,7 @@ describe('company websites', () => {
     mockApi(JOBS, undefined, () => Response.json({}, { status: 404 }), { A: 'https://a.example/', B: 'https://b.example/' });
     renderJobs('/company?name=A', true);
     expect(await screen.findByRole('link', { name: 'Company website' })).toHaveAttribute('href', 'https://a.example/');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no matching job' } });
+    fireEvent.change(getKeywordInput(), { target: { value: 'no matching job' } });
     await screen.findByText('No jobs found');
     expect(screen.getByRole('link', { name: 'Company website' })).toHaveAttribute('href', 'https://a.example/');
     fireEvent.click(screen.getByRole('link', { name: 'Company B' }));
@@ -290,7 +351,7 @@ describe('company websites', () => {
     renderJobs('/company?name=A', true);
     await screen.findByText('Backend Engineer');
     expect(screen.queryByRole('link', { name: 'Company website' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Backend' } });
+    fireEvent.change(getKeywordInput(), { target: { value: 'Backend' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('search=Backend'));
     expect(await screen.findByText('Backend Engineer')).toBeInTheDocument();
   });

@@ -201,6 +201,8 @@ test('leadership titles -> management, not other', () => {
 
 // Substring city matching must not fire inside longer words (deep-review pass 4).
 test('city matching uses word boundaries for ASCII names and aliases', () => {
+  assert.equal(normalizeCity('TLV office').city, 'Tel Aviv');
+  assert.equal(normalizeCity('ת״א').city, 'Tel Aviv');
   assert.equal(normalizeCity('Lodging Manager').city, null);
   assert.equal(normalizeCity('holonistic').city, null);
   assert.equal(normalizeCity('Acreage Holdings').city, null);

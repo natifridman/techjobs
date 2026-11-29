@@ -1,9 +1,11 @@
 import type { Job, JobsPayload } from './domain';
 import { isClosed } from './domain';
 import { companyWebsite } from './companyWebsite';
+import { findCorrection, getJobsSearchIndex, keywordRank, searchTerms, titleMatchRank } from './search';
+import { searchCityAliases } from './cityAliases';
 
 export interface JobsFilters {
-  sort?: 'balanced' | 'recent';
+  sort?: 'balanced' | 'recent' | 'relevance';
   search: string;
   company: string[];
   category: string[];
@@ -43,13 +45,15 @@ export function parseJobsQuery(query: Record<string, unknown>): { filters: JobsF
   if (showClosed !== 'true' && showClosed !== 'false') {
     throw new InvalidJobsQuery('showClosed must be true or false');
   }
-  const sort = single('sort', 'balanced');
-  if (sort !== 'balanced' && sort !== 'recent') throw new InvalidJobsQuery('sort must be balanced or recent');
+  const sort = query.sort === undefined ? undefined : single('sort');
+  if (sort !== undefined && sort !== 'balanced' && sort !== 'recent' && sort !== 'relevance') {
+    throw new InvalidJobsQuery('sort must be balanced, recent or relevance');
+  }
   return {
     page: Number(rawPage),
     filters: {
       sort,
-      search: single('search'), company: multiple('company'), category: multiple('category'),
+      search: single('search'), company: multiple('company').map(name => name.trim()), category: multiple('category'),
       city: multiple('city'), region: multiple('region'), workModel: multiple('workModel'),
       employmentType: multiple('employmentType'), seniority: multiple('seniority'),
       showClosed: showClosed === 'true',
@@ -58,7 +62,6 @@ export function parseJobsQuery(query: Record<string, unknown>): { filters: JobsF
 }
 
 const time = (value: string | null): number => value && Number.isFinite(Date.parse(value)) ? Date.parse(value) : 0;
-const normalizeTitle = (value: string): string => value.replace(/\s+/g, ' ').trim();
 const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 
 export function sortJobs(jobs: Job[], sort: 'balanced' | 'recent' = 'balanced'): Job[] {
@@ -79,26 +82,38 @@ export function sortJobs(jobs: Job[], sort: 'balanced' | 'recent' = 'balanced'):
   return result;
 }
 
-export function filterJobs(payload: JobsPayload, filters: JobsFilters): Job[] {
-  const search = filters.search.toLowerCase();
-  const titleSearch = normalizeTitle(filters.search).toLowerCase();
-  const labels = payload.cityLabels || {};
+function matchesFacets(job: Job, filters: JobsFilters): boolean {
   const includes = (selected: string[], value: string | null) => selected.length === 0 || (value !== null && selected.includes(value));
-  return sortJobs(payload.jobs.filter(job => {
-    if (!filters.showClosed && isClosed(job)) return false;
-    if (search && !(
-      (titleSearch && normalizeTitle(job.title).toLowerCase().includes(titleSearch)) ||
-      [job.title, job.company, job.department, job.city, job.job_category].some(value => value?.toLowerCase().includes(search)) ||
-      job.cityHe?.includes(filters.search) ||
-      job.cities.some(city => city.toLowerCase().includes(search) || (labels[city] || '').toLowerCase().includes(search)) ||
-      job.technologies.some(value => value.toLowerCase().includes(search))
-    )) return false;
-    return includes(filters.company, job.company) && includes(filters.category, job.job_category) &&
-      includes(filters.workModel, job.workModel) && includes(filters.employmentType, job.employmentType) &&
-      includes(filters.seniority, job.seniority) &&
-      (filters.city.length === 0 || job.cities.some(city => filters.city.includes(city))) &&
-      (filters.region.length === 0 || job.regions.some(region => filters.region.includes(region)));
-  }), filters.sort);
+  return (filters.showClosed || !isClosed(job)) && includes(filters.company, job.company.trim()) &&
+    includes(filters.category, job.job_category) && includes(filters.workModel, job.workModel) &&
+    includes(filters.employmentType, job.employmentType) && includes(filters.seniority, job.seniority) &&
+    (filters.city.length === 0 || job.cities.some(city => filters.city.includes(city))) &&
+    (filters.region.length === 0 || job.regions.some(region => filters.region.includes(region)));
+}
+
+export function filterJobs(payload: JobsPayload, filters: JobsFilters): Job[] {
+  const browseSort = filters.sort === 'recent' ? 'recent' : 'balanced';
+  if (!filters.search.trim()) return sortJobs(payload.jobs.filter(job => matchesFacets(job, filters)), browseSort);
+  const index = getJobsSearchIndex(payload);
+  const terms = searchTerms(index, filters.search);
+  if (!terms.length) return [];
+  const useRelevance = filters.sort === undefined || filters.sort === 'relevance';
+  const tiers = new Map<number, Job[]>();
+  for (const entry of index.jobs) {
+    if (!matchesFacets(entry.job, filters)) continue;
+    const rank = keywordRank(entry, terms);
+    if (rank < 0) continue;
+    const tier = useRelevance ? rank : 0;
+    const jobs = tiers.get(tier) || [];
+    jobs.push(entry.job);
+    tiers.set(tier, jobs);
+  }
+  return [...tiers.keys()].sort((a, b) => b - a).flatMap(tier => sortJobs(tiers.get(tier)!, browseSort));
+}
+
+export function suggestJobCorrection(payload: JobsPayload, filters: JobsFilters): string | undefined {
+  const index = getJobsSearchIndex(payload);
+  return findCorrection(index, filters.search, index.jobs.filter(({ job }) => matchesFacets(job, filters)));
 }
 
 export interface JobsCatalog {
@@ -107,6 +122,7 @@ export interface JobsCatalog {
   stale: boolean;
   stats: { jobs: number; companies: number; cities: number };
   cityLabels: Record<string, string>;
+  cityAliases: Record<string, string[]>;
   facets: { cities: string[] };
   companies: Array<{ name: string; websiteUrl: string | null; jobCount: number; categories: string[]; locations: string[]; jobCategories: string[]; latestUpdate: string | null }>;
   cities: Array<{ city: string; jobCount: number; companies: string[] }>;
@@ -150,19 +166,27 @@ export function buildCatalog(payload: JobsPayload, stale: boolean): JobsCatalog 
   const cities = [...cityMap.values()].map(city => ({ ...city, companies: city.companies.sort(compareText) }))
     .sort((a, b) => b.jobCount - a.jobCount || byCity(a.city, b.city));
   return { updatedAt: payload.updatedAt, stale, stats: { jobs: open.length, companies: companyMap.size, cities: cityMap.size },
-    categoryCounts, cityLabels: labels, facets: { cities: [...allCities].sort(byCity) }, companies, cities };
+    categoryCounts, cityLabels: labels, cityAliases: searchCityAliases,
+    facets: { cities: [...allCities].sort(byCity) }, companies, cities };
 }
 
-// Aggregate open-role titles only. Never expose job URLs or full records.
-export function suggestJobTitles(payload: JobsPayload, query: string) {
- const needle=normalizeTitle(query).toLowerCase();
- if(needle.length<2||needle.length>80)return [];
- const counts=new Map<string,{text:string;count:number}>();
- for(const job of payload.jobs){
-  const text=normalizeTitle(job.title);
-  if(isClosed(job)||!text.toLowerCase().includes(needle))continue;
-  const key=text.toLowerCase(),prior=counts.get(key);
-  if(prior)prior.count++;else counts.set(key,{text,count:1});
- }
- return [...counts.values()].sort((a,b)=>Number(b.text.toLowerCase().startsWith(needle))-Number(a.text.toLowerCase().startsWith(needle))||b.count-a.count||compareText(a.text,b.text)).slice(0,6);
+export function suggestJobTitles(payload: JobsPayload, filters: JobsFilters): Array<{ text: string; count: number }> {
+  const index = getJobsSearchIndex(payload);
+  const terms = searchTerms(index, filters.search);
+  if (!terms.length) return [];
+  const counts = new Map<string, { text: string; count: number; rank: number }>();
+  for (const entry of index.jobs) {
+    if (!entry.canSuggestTitle || isClosed(entry.job) || !matchesFacets(entry.job, filters)) continue;
+    const rank = titleMatchRank(entry, terms);
+    if (!rank) continue;
+    const key = entry.title.toLowerCase();
+    const prior = counts.get(key);
+    counts.set(key, {
+      text: prior && compareText(prior.text, entry.title) <= 0 ? prior.text : entry.title,
+      count: (prior?.count || 0) + 1,
+      rank: Math.max(rank, prior?.rank || 0),
+    });
+  }
+  return [...counts.values()].sort((a, b) => b.rank - a.rank || b.count - a.count || compareText(a.text, b.text))
+    .slice(0, 6).map(({ text, count }) => ({ text, count }));
 }

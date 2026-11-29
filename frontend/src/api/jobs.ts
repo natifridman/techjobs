@@ -3,8 +3,14 @@ import { parseJobsPayload, type Job } from '@/components/jobs/jobsData';
 const API_ORIGIN = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '').replace(/\/api$/, '');
 const API_BASE_URL = `${API_ORIGIN}/api`;
 
+export type JobsSort = 'relevance' | 'balanced' | 'recent';
+
+export function readJobsSort(value: string | null): JobsSort | undefined {
+  if (value === 'relevance' || value === 'balanced' || value === 'recent') return value;
+}
+
 export interface JobsQuery {
-  sort?: 'balanced' | 'recent';
+  sort?: JobsSort;
   search?: string;
   company?: string;
   category?: string[];
@@ -27,6 +33,7 @@ export interface JobsResponse {
   requiresAuth: boolean;
   updatedAt: string;
   stale: boolean;
+  correction?: string;
 }
 
 export interface CatalogCompany {
@@ -45,6 +52,7 @@ export interface JobsCatalog {
   stale: boolean;
   stats: { jobs: number; companies: number; cities: number };
   cityLabels: Record<string, string>;
+  cityAliases?: Record<string, string[]>;
   facets: { cities: string[] };
   companies: CatalogCompany[];
   cities: { city: string; jobCount: number; companies: string[] }[];
@@ -66,7 +74,7 @@ export function jobsQueryParams(query: JobsQuery, includePage = true): URLSearch
   const params = new URLSearchParams();
   if (query.search?.trim()) params.set('search', query.search.trim());
   if (query.company?.trim()) params.set('company', query.company.trim());
-  if (query.sort === 'recent') params.set('sort', 'recent');
+  if (query.sort) params.set('sort', query.sort);
   for (const key of ['category', 'city', 'region', 'workModel', 'employmentType', 'seniority'] as const) {
     for (const value of [...new Set(query[key] || [])].filter(Boolean).sort()) params.append(key, value);
   }
@@ -75,7 +83,7 @@ export function jobsQueryParams(query: JobsQuery, includePage = true): URLSearch
   return params;
 }
 
-async function checkedFetch(path: string, signal?: AbortSignal): Promise<Response> {
+export async function checkedFetch(path: string, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(`${API_BASE_URL}${path}`, { credentials: 'include', cache: 'no-store', signal });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -93,7 +101,8 @@ export async function fetchJobs(query: JobsQuery = {}, signal?: AbortSignal): Pr
   }
   // Preserve the established field, URL and bidi validation at the API boundary.
   const { jobs } = parseJobsPayload(raw);
-  return { ...raw, jobs };
+  const correction = typeof raw.correction === 'string' ? raw.correction.trim() || undefined : undefined;
+  return { ...raw, jobs, correction };
 }
 
 export async function fetchJobsCatalog(signal?: AbortSignal): Promise<JobsCatalog> {
@@ -109,10 +118,21 @@ export async function exportJobsCsv(query: JobsQuery, signal?: AbortSignal): Pro
   return response.blob();
 }
 
-export interface JobSuggestion {text:string;count:number}
-export async function fetchJobSuggestions(query:string,signal?:AbortSignal):Promise<JobSuggestion[]> {
- const response=await checkedFetch(`/jobs/suggestions?q=${encodeURIComponent(query)}`,signal);
- const data=await response.json();
- if(!Array.isArray(data?.suggestions))return [];
- return data.suggestions.filter((x:JobSuggestion)=>typeof x.text==='string'&&Number.isInteger(x.count)&&x.count>0).slice(0,6);
+export interface JobSuggestion {
+  text: string;
+  count: number;
+}
+
+export function jobSuggestionScope(query: JobsQuery): string {
+  return jobsQueryParams({ ...query, search: undefined, sort: undefined }, false).toString();
+}
+
+export async function fetchJobSuggestions(query: string, signal?: AbortSignal, scope = ''): Promise<JobSuggestion[]> {
+  const params = new URLSearchParams(scope);
+  params.set('q', query.trim());
+  const response = await checkedFetch(`/jobs/suggestions?${params}`, signal);
+  const data = await response.json();
+  if (!Array.isArray(data?.suggestions)) return [];
+  return data.suggestions.filter((item: JobSuggestion | null) => item && typeof item.text === 'string'
+    && item.text.trim() && Number.isInteger(item.count) && item.count > 0).slice(0, 6);
 }

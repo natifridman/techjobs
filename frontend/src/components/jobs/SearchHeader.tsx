@@ -3,10 +3,12 @@ import JobSearchInput from './JobSearchInput';
 import { Button } from '@/components/ui/button';
 import { SlidersHorizontal, Bookmark, Download, MoreHorizontal } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { readJobsSort, type JobsQuery, type JobsSort } from '@/api/jobs';
 
 interface SearchHeaderProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
+  query: JobsQuery;
   onFilterClick: () => void;
   totalJobs: number;
   visibleJobs: number;
@@ -15,13 +17,13 @@ interface SearchHeaderProps {
   isGuest?: boolean;
   onExportCsv?: () => void;
   isExporting?: boolean;
-  sort?: 'balanced' | 'recent';
-  onSortChange?: (sort: 'balanced' | 'recent') => void;
+  onSortChange: (sort: JobsSort | undefined) => void;
   onSignIn?: () => void;
 }
 export default function SearchHeader({
   searchQuery,
   setSearchQuery,
+  query,
   onFilterClick,
   totalJobs,
   visibleJobs,
@@ -30,7 +32,6 @@ export default function SearchHeader({
   isGuest,
   onExportCsv,
   isExporting,
-  sort = 'balanced',
   onSortChange,
   onSignIn,
 }: SearchHeaderProps) {
@@ -63,7 +64,7 @@ export default function SearchHeader({
             <label htmlFor="jobs-search" className="sr-only">
               Search jobs, companies, or keywords
             </label>
-            <JobSearchInput id="jobs-search" value={searchQuery} onChange={setSearchQuery} label="Search jobs, companies, or keywords" placeholder="Job title, company, or keyword" className="h-11" />
+            <JobSearchInput id="jobs-search" value={searchQuery} onChange={setSearchQuery} label="Search jobs, companies, or keywords" placeholder="Job title, company, or keyword" className="h-11" scope={query} />
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <Button
@@ -88,9 +89,11 @@ export default function SearchHeader({
               <select
                 id="jobs-sort"
                 className="native-select"
-                value={sort}
-                onChange={(event) => onSortChange?.(event.target.value as 'balanced' | 'recent')}
+                value={query.sort ?? ''}
+                onChange={(event) => onSortChange(readJobsSort(event.target.value))}
               >
+                <option value="">{query.search ? 'Best match (default)' : 'Employer variety (default)'}</option>
+                <option value="relevance">Best match</option>
                 <option value="balanced">Employer variety</option>
                 <option value="recent">Recently updated</option>
               </select>
