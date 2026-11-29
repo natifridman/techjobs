@@ -55,8 +55,10 @@ export function useJobsFilters(catalog?: JobsCatalog, allowPagination = true, co
   }, [searchQuery, filters, company, write, location.key]);
 
   useEffect(() => {
+    const current = new URLSearchParams(location.search);
+    if (current.has('authError')) return; // The sign-in error handler owns this callback URL.
     const canonical = serialize(filters, page, company);
-    if (canonical !== new URLSearchParams(location.search).toString()) write(filters, page, company, true);
+    if (canonical !== current.toString()) write(filters, page, company, true);
   }, [filters, page, company, location.search, serialize, write]);
 
   const setFilters = (update: SetStateAction<Filters>) => {

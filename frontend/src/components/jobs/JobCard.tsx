@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,11 +9,12 @@ import {
   CheckCircle2,
   Briefcase,
   ChevronDown,
+  LockKeyhole,
 } from 'lucide-react';
 import { usePostHog } from 'posthog-js/react';
 import CompanyLogo from '@/components/CompanyLogo';
 import { locationLabel } from '@/lib/locations';
-import { displayCity, isClosed, isNewToday, CATEGORY_LABELS, type Job } from './jobsData';
+import { displayCity, isClosed, isNewToday, jobIdentityKey, CATEGORY_LABELS, type Job, type JobIdentity } from './jobsData';
 
 interface JobCardProps {
   job: Job;
@@ -23,8 +24,53 @@ interface JobCardProps {
   isApplied?: boolean;
   isSaving?: boolean;
   isUpdating?: boolean;
-  index?: number;
+  descriptionReaderId: string | null;
+  shouldOpenDescription?: boolean;
+  onDescriptionSignIn: (job: JobIdentity) => void;
 }
+
+function JobDescription({ description, openOnReturn }: { description: string; openOnReturn: boolean }) {
+  const [disclosure, setDisclosure] = useState({ openOnReturn, expanded: openOnReturn });
+  if (disclosure.openOnReturn !== openOnReturn) {
+    setDisclosure({ openOnReturn, expanded: openOnReturn || disclosure.expanded });
+  }
+  const { expanded } = disclosure;
+  const panelId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!openOnReturn || !toggle.current) return;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    toggle.current.focus({ preventScroll: true });
+    toggle.current.scrollIntoView?.({ block: 'start', behavior });
+  }, [openOnReturn]);
+
+  return (
+    <div className="mb-3">
+      <Button
+        ref={toggle}
+        type="button"
+        variant="link"
+        size="sm"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setDisclosure((value) => ({ ...value, expanded: !value.expanded }))}
+        className="scroll-mt-52 gap-1.5 px-0"
+      >
+        {expanded ? 'Hide description' : 'Read description'}
+        <ChevronDown className={`h-3.5 w-3.5 ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </Button>
+      <div id={panelId} hidden={!expanded} className="space-y-3 rounded-lg bg-page p-3 text-sm leading-relaxed text-ink">
+        {expanded && description.split(/\n{2,}/).map((paragraph, index) => (
+          <p key={index} dir="auto" className="whitespace-pre-line text-start [overflow-wrap:anywhere]">
+            {paragraph}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function JobCard({
   job,
   onSave,
@@ -33,6 +79,9 @@ export default function JobCard({
   isApplied,
   isSaving,
   isUpdating,
+  descriptionReaderId,
+  shouldOpenDescription = false,
+  onDescriptionSignIn,
 }: JobCardProps) {
   const posthog = usePostHog();
   const [expanded, setExpanded] = useState(false);
@@ -40,6 +89,7 @@ export default function JobCard({
   const closed = isClosed(job);
   const rawDate = job.postedAt || job.updated;
   const validDate = rawDate && Number.isFinite(Date.parse(rawDate)) ? rawDate : null;
+  const description = descriptionReaderId && job.hasDescription ? job.description : null;
   const metadata = [
     job.workModel?.replace(/-/g, ' '),
     job.employmentType?.replace(/-/g, ' '),
@@ -118,6 +168,25 @@ export default function JobCard({
             : `Show ${job.technologies.length > 3 ? `${job.technologies.length - 3} more skills${job.cities.length > 1 ? ' and locations' : ''}` : 'all locations'}`}
           <ChevronDown className={`h-3.5 w-3.5 ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
         </button>
+      )}
+      {description && (
+        <JobDescription
+          key={`${descriptionReaderId}:${jobIdentityKey(job)}`}
+          description={description}
+          openOnReturn={shouldOpenDescription}
+        />
+      )}
+      {job.hasDescription && !descriptionReaderId && (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          onClick={() => onDescriptionSignIn({ url: job.url, title: job.title, company: job.company })}
+          className="mb-3 justify-start gap-1.5 self-start whitespace-normal px-0 text-start"
+        >
+          <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Sign in to read the job description
+        </Button>
       )}
       <div className="mt-auto border-t border-border pt-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

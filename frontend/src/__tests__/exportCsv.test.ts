@@ -5,7 +5,7 @@ import type { Job } from '../components/jobs/jobsData';
 function job(overrides: Partial<Job>): Job {
   return {
     company: 'Acme', title: 'Engineer', location: null, url: 'https://x.example/1',
-    city: 'tel-aviv', department: null, description: null, employmentType: 'full-time',
+    city: 'tel-aviv', department: null, hasDescription: false, description: null, employmentType: 'full-time',
     workModel: 'hybrid', seniority: 'senior', technologies: [], postedAt: '2026-10-01',
     firstSeenAt: null, closedAt: null, refreshState: null, region: 'tel-aviv-gush-dan',
     cities: ['tel-aviv'], regions: ['tel-aviv-gush-dan'], cityHe: 'תל אביב-יפו',

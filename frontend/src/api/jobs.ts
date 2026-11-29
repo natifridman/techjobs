@@ -101,6 +101,9 @@ export async function fetchJobs(query: JobsQuery = {}, signal?: AbortSignal): Pr
   }
   // Preserve the established field, URL and bidi validation at the API boundary.
   const { jobs } = parseJobsPayload(raw);
+  if (raw.access === 'guest') {
+    for (const job of jobs) job.description = null;
+  }
   const correction = typeof raw.correction === 'string' ? raw.correction.trim() || undefined : undefined;
   return { ...raw, jobs, correction };
 }

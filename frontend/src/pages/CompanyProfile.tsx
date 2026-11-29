@@ -179,6 +179,7 @@ export default function CompanyProfile() {
           </div>
         )}
         <JobResults
+          auth={jobs.auth}
           data={jobs.data}
           isLoading={isLoadingJobs}
           isError={jobs.isError}

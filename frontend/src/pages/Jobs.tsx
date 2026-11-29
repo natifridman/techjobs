@@ -70,7 +70,7 @@ export default function Jobs() {
           {chips.map(chip => <button key={`${chip.label}-${chips.indexOf(chip)}`} type="button" onClick={chip.remove} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-full border border-iris-200 bg-iris-50 px-3 text-xs capitalize text-iris-700" aria-label={`Remove filter: ${chip.label}`}>{chip.label}<X className="h-3 w-3" aria-hidden="true" /></button>)}
           <Button variant="ghost" size="sm" className="text-xs text-warm-500" onClick={clear} aria-label="Clear all filters">Clear all</Button>
         </div>}
-        <JobResults data={jobs.data} isLoading={jobs.isLoading || catalog.isLoading} isError={jobs.isError} refetch={jobs.refetch} page={state.page} setPage={state.setPage} keyword={state.filters.search} onKeywordChange={state.commitSearch} />
+        <JobResults auth={jobs.auth} data={jobs.data} isLoading={jobs.isLoading || catalog.isLoading} isError={jobs.isError} refetch={jobs.refetch} page={state.page} setPage={state.setPage} keyword={state.filters.search} onKeywordChange={state.commitSearch} />
       </section>
     </div>
   </div>;

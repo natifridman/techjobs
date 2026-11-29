@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { readJobDescriptionReturn } from '@/components/jobs/jobsNavigation';
 
 // Surfaces a failed Google sign-in. When OAuth fails (e.g. the user denies
 // consent or Google errors), the backend redirects back to the app with
@@ -16,8 +17,9 @@ export default function AuthErrorToast() {
     toast.error('Sign-in failed. Please try again.');
     const next = new URLSearchParams(searchParams);
     next.delete('authError');
-    navigate({ pathname: location.pathname, search: next.toString(), hash: location.hash }, { replace: true });
-  }, [location.pathname, location.search, location.hash, navigate]);
+    const hash = readJobDescriptionReturn(location.hash)?.originalHash ?? location.hash;
+    navigate({ pathname: location.pathname, search: next.toString(), hash }, { replace: true, state: location.state });
+  }, [location.pathname, location.search, location.hash, location.state, navigate]);
 
   return null;
 }

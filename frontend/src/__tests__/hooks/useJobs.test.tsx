@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useJobs, jobsQueryKey } from '@/hooks/useJobs';
 import type { AuthState } from '@/api/auth';
+import { JobsApiError, type JobsResponse } from '@/api/jobs';
 
 const posthog = { identify: vi.fn(), capture: vi.fn(), reset: vi.fn() };
 vi.mock('posthog-js/react', () => ({ usePostHog: () => posthog }));
@@ -11,7 +12,8 @@ const user = { id: 'account-a', name: 'User', email: 'a@example.com', picture: '
 const member: AuthState = { authenticated: true, user };
 const guest: AuthState = { authenticated: false, user: null };
 function payload(access: 'guest' | 'authenticated', company = 'A') {
-  return { jobs: [{ company, title: 'Engineer', url: `https://x/${company}`, job_category: 'software' }], total: 24,
+  return { jobs: [{ company, title: 'Engineer', url: `https://x/${company}`, job_category: 'software',
+    hasDescription: true, description: access === 'authenticated' ? 'Build reliable APIs.' : null }], total: 24,
     access, page: 1, pageSize: access === 'guest' ? 10 : 20, previewLimit: access === 'guest' ? 10 : null,
     requiresAuth: access === 'guest', updatedAt: '2026-10-20', stale: false };
 }
@@ -58,6 +60,25 @@ describe('jobs access scopes', () => {
     await waitFor(() => expect(client.getQueryData<AuthState>(['auth'])?.authenticated).toBe(false));
     await waitFor(() => expect(hook.result.current.isError).toBe(true)); expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2);
     expect(client.getQueryCache().findAll({ queryKey: ['jobs', user.id] })).toHaveLength(0);
+  });
+  it('withholds the prior member response as soon as a refetch rejects access', async () => {
+    let authorized = true;
+    vi.stubGlobal('fetch', vi.fn(async () => authorized
+      ? Response.json(payload('authenticated'))
+      : Response.json({ code: 'AUTH_REQUIRED', error: 'Sign in' }, { status: 401 })));
+    const { client, wrapper } = harness(member);
+    const rejectedResponses: (JobsResponse | undefined)[] = [];
+    const hook = renderHook(() => {
+      const result = useJobs();
+      if (result.error instanceof JobsApiError && result.error.status === 401) rejectedResponses.push(result.data);
+      return result;
+    }, { wrapper });
+    await waitFor(() => expect(hook.result.current.data?.jobs[0].description).toBe('Build reliable APIs.'));
+    authorized = false;
+    await act(async () => { await hook.result.current.refetch(); });
+    await waitFor(() => expect(client.getQueryData<AuthState>(['auth'])?.authenticated).toBe(false));
+    expect(rejectedResponses.length).toBeGreaterThan(0);
+    expect(rejectedResponses.every((data) => data === undefined)).toBe(true);
   });
   it('never reuses results when the active account changes', async () => {
     let company = 'A'; vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => payload('authenticated', company) })));
