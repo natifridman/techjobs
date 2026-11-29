@@ -27,14 +27,15 @@ export function useJobs(query: JobsQuery = {}, enabled = true) {
     staleTime: 60 * 1000,
     retry: (count, error) => !(error instanceof JobsApiError && error.status === 401) && count < 2,
   });
+  const authRejected = result.error instanceof JobsApiError && result.error.status === 401;
+  const expired = auth.isAuthenticated && (result.data?.access === 'guest' || authRejected);
 
   useEffect(() => {
-    const expired = auth.isAuthenticated && (result.data?.access === 'guest'
-      || (result.error instanceof JobsApiError && result.error.status === 401));
     if (!expired) return;
     // Server access is authoritative when a cookie expires in another tab.
     revokeJobAccess(queryClient);
-  }, [auth.isAuthenticated, result.data?.access, result.error, queryClient, scope]);
+  }, [expired, queryClient, scope]);
 
-  return { ...result, auth, isLoading: auth.isLoading || result.isLoading };
+  // A failed refetch can still have prior data while the revocation effect runs.
+  return { ...result, data: authRejected ? undefined : result.data, auth, isLoading: auth.isLoading || result.isLoading };
 }

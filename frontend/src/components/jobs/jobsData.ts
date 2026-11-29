@@ -7,6 +7,7 @@ export interface Job {
   url: string;
   city: string | null;           // canonical English city (normalized)
   department: string | null;
+  hasDescription: boolean;
   description: string | null;
   employmentType: 'full-time' | 'part-time' | 'student' | 'intern' | 'temp' | 'contract' | null;
   workModel: 'remote' | 'hybrid' | 'on-site' | null;
@@ -23,6 +24,12 @@ export interface Job {
   cityHe: string | null;         // Hebrew display name when known
   job_category: string;          // role category derived from the title
   updated: string | null;        // postedAt || verifiedAt || firstSeenAt
+}
+
+export type JobIdentity = Pick<Job, 'url' | 'title' | 'company'>;
+
+export function jobIdentityKey({ url, title, company }: JobIdentity): string {
+  return JSON.stringify([url, title, company]);
 }
 
 export interface JobsPayload {
@@ -103,7 +110,7 @@ const REQUIRED_JOB_STRING_FIELDS = ['company', 'title', 'url', 'job_category'] a
 // (e.g. employmentType: 7 -> .replace crash, technologies: [{...}] ->
 // invalid React child).
 const OPTIONAL_STRING_FIELDS = [
-  'location', 'city', 'department', 'description', 'employmentType', 'workModel',
+  'location', 'city', 'department', 'employmentType', 'workModel',
   'seniority', 'postedAt', 'firstSeenAt', 'closedAt', 'refreshState', 'region',
   'cityHe', 'updated',
 ] as const;
@@ -180,6 +187,10 @@ export function parseJobsPayload(raw: unknown): JobsPayload {
       const v = rec[f];
       rec[f] = typeof v === 'string' && v !== '' ? cleanString(v) : null;
     }
+    rec.hasDescription = rec.hasDescription === true;
+    rec.description = rec.hasDescription && typeof rec.description === 'string'
+      ? cleanString(rec.description).trim() || null
+      : null;
     rec.technologies = stringArray(rec.technologies);
     // Dictionary lookups (cityLabels, REGION_LABELS) must never resolve an
     // inherited property, so drop prototype-polluting city/region values.

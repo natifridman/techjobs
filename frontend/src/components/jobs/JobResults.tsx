@@ -3,13 +3,17 @@ import { usePostHog } from 'posthog-js/react';
 import { useLocation } from 'react-router-dom';
 import { Briefcase, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { JobsResponse } from '@/api/jobs';
+import type { useAuth } from '@/hooks/useAuth';
 import { useJobActions } from '@/hooks/useJobActions';
 import { Button } from '@/components/ui/button';
 import JobCard from './JobCard';
 import JobsLoader from './JobsLoader';
 import PreviewGate from './PreviewGate';
+import { jobIdentityKey } from './jobsData';
+import { useJobDescriptionReturn } from './useJobDescriptionReturn';
 
 interface JobResultsProps {
+  auth: ReturnType<typeof useAuth>;
   data?: JobsResponse;
   isLoading: boolean;
   isError: boolean;
@@ -20,7 +24,7 @@ interface JobResultsProps {
   onKeywordChange?: (keyword: string) => void;
 }
 
-export default function JobResults({ data, isLoading, isError, refetch, page, setPage, keyword, onKeywordChange }: JobResultsProps) {
+export default function JobResults({ auth, data, isLoading, isError, refetch, page, setPage, keyword, onKeywordChange }: JobResultsProps) {
   const actions = useJobActions();
   const posthog = usePostHog();
   const continued = useRef(false);
@@ -28,6 +32,9 @@ export default function JobResults({ data, isLoading, isError, refetch, page, se
   const location = useLocation();
   const guest = data?.access === 'guest';
   const jobs = guest ? data.jobs.slice(0, data.previewLimit ?? 10) : data?.jobs ?? [];
+  const { descriptionReaderId, openJobIndex, onSignIn } = useJobDescriptionReturn({
+    auth, jobs, access: data?.access, isLoading: isLoading || (isError && jobs.length === 0),
+  });
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const showGate = guest && data.total > (data.previewLimit ?? 10);
   const correction = data?.total === 0 ? data.correction : undefined;
@@ -37,6 +44,10 @@ export default function JobResults({ data, isLoading, isError, refetch, page, se
   }, [data, guest, page, totalPages, setPage]);
 
   useEffect(() => {
+    if (openJobIndex >= 0) {
+      continued.current = true;
+      return;
+    }
     if (data?.access !== 'authenticated' || location.hash !== '#continue-jobs' || isLoading || continued.current) return;
     const timer = setTimeout(() => {
       document.getElementById('continue-jobs')?.scrollIntoView?.({ block: 'start', behavior: scrollBehavior() });
@@ -44,7 +55,7 @@ export default function JobResults({ data, isLoading, isError, refetch, page, se
       continued.current = true;
     }, 50);
     return () => clearTimeout(timer);
-  }, [data, location.hash, isLoading, posthog]);
+  }, [data, location.hash, isLoading, openJobIndex, posthog]);
 
   const changePage = (next: number) => { setPage(next); window.scrollTo({ top: 0, behavior: scrollBehavior() }); };
   const visiblePages = [...new Set([1, page - 1, page, page + 1, totalPages])]
@@ -62,7 +73,25 @@ export default function JobResults({ data, isLoading, isError, refetch, page, se
         </div>}
       </div>
         : <>
-          <div className="space-y-3">{jobs.map((job, index) => <div key={`${job.url}-${index}`} id={index === 10 ? 'continue-jobs' : undefined} className="scroll-mt-52"><JobCard job={job} onSave={actions.saveJob} isSaved={actions.isSaved(job)} onApply={actions.markApplied} isApplied={actions.isApplied(job)} isSaving={actions.isSaving(job)} isUpdating={actions.isUpdating(job)} /></div>)}{showGate && <PreviewGate total={data.total} />}</div>
+          <div className="space-y-3">
+            {jobs.map((job, index) => (
+              <div key={`${jobIdentityKey(job)}-${index}`} id={index === 10 ? 'continue-jobs' : undefined} className="scroll-mt-52">
+                <JobCard
+                  job={job}
+                  descriptionReaderId={descriptionReaderId}
+                  shouldOpenDescription={index === openJobIndex}
+                  onDescriptionSignIn={onSignIn}
+                  onSave={actions.saveJob}
+                  isSaved={actions.isSaved(job)}
+                  onApply={actions.markApplied}
+                  isApplied={actions.isApplied(job)}
+                  isSaving={actions.isSaving(job)}
+                  isUpdating={actions.isUpdating(job)}
+                />
+              </div>
+            ))}
+            {showGate && <PreviewGate total={data.total} />}
+          </div>
           {!guest && totalPages > 1 && <nav aria-label="Job results pages" className="mt-6 flex flex-wrap items-center justify-center gap-2"><Button variant="outline" size="sm" onClick={() => changePage(page - 1)} disabled={page <= 1} aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></Button>{visiblePages.map((number, index) => <span className="flex items-center gap-2" key={number}>{index > 0 && number - visiblePages[index - 1] > 1 && <span className="text-warm-400">…</span>}<Button size="sm" variant={page === number ? 'default' : 'outline'} aria-label={`Page ${number}`} aria-current={page === number ? 'page' : undefined} onClick={() => changePage(number)}>{number}</Button></span>)}<Button variant="outline" size="sm" onClick={() => changePage(page + 1)} disabled={page >= totalPages} aria-label="Next page"><ChevronRight className="h-4 w-4" /></Button></nav>}
         </>}
   </div>;

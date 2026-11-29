@@ -2,7 +2,7 @@
 
 An Israeli tech job board built with React, TypeScript, Express, Google OAuth, and Supabase.
 
-Guests can search and filter the first **10 matching jobs** per result set, apply on employer websites, and save jobs in their browser. Signing in with Google unlocks the remaining results, CSV export, and saved-job syncing. The limit is enforced by the backend; changing a search starts a new preview, rather than consuming a lifetime allowance.
+Guests can search and filter the first **10 matching jobs** per result set, apply on employer websites, and save jobs in their browser. Signing in with Google unlocks available job descriptions, the remaining results, CSV export, and saved-job syncing. The backend enforces the preview limit for each search.
 
 ## Architecture
 
@@ -95,6 +95,8 @@ Browsing without keywords defaults to Employer variety, which rotates through em
 The public catalog also includes open-only `categoryCounts` for role discovery; it never includes individual job records. Deploy these additive backend changes before the updated frontend.
 
 Responses include `jobs`, `total`, `page`, `pageSize`, `access`, `previewLimit`, `requiresAuth`, `updatedAt`, and `stale`. Guests requesting later pages receive `401 AUTH_REQUIRED`. Client-supplied limits or access flags cannot expand the preview. Job and auth responses use private/no-store caching; browser query caches are isolated by access scope and cleared on sign-out.
+
+Each job in `GET /api/jobs` has a `hasDescription` flag. Guests receive `description: null`. Signed-in users receive plain text when the feed supplies a readable description. They can expand it on the home page, in search results, or on a company profile. Signing in from a card returns the reader to the selected listing when it is still present. Deploy the API before the frontend when rolling out this feature.
 
 Local guest saves and application tracking remain available and reconcile into the account after sign-in. Account data continues to live in Supabase Postgres; no jobs-table migration is required.
 

@@ -33,6 +33,21 @@ describe('jobs API', () => {
     expect(await fetchJobSuggestions(' Eng ', signal, scope)).toEqual([{ text: 'Engineer', count: 3 }]);
     expect(fetchMock).toHaveBeenCalledWith('/api/jobs/suggestions?company=A&category=software&city=Haifa&city=Tel+Aviv&showClosed=true&q=Eng', { credentials: 'include', cache: 'no-store', signal });
   });
+  it('keeps the availability flag but drops guest description text at the API boundary', async () => {
+    const job = { ...response().jobs[0], hasDescription: true, description: 'Member text' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(response({ jobs: [job] }))));
+    expect((await fetchJobs()).jobs[0]).toMatchObject({ hasDescription: true, description: null });
+  });
+  it('preserves authenticated description text and validates the availability flag', async () => {
+    const job = { ...response().jobs[0], hasDescription: true, description: 'Welcome.\n\nדרישות התפקיד' };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(response({
+      access: 'authenticated', jobs: [job, { ...job, hasDescription: 'true' }, { ...job, description: '  ' }],
+    }))));
+    const { jobs } = await fetchJobs();
+    expect(jobs[0]).toMatchObject({ hasDescription: true, description: job.description });
+    expect(jobs[1]).toMatchObject({ hasDescription: false, description: null });
+    expect(jobs[2]).toMatchObject({ hasDescription: true, description: null });
+  });
   it('retains the established record URL validation at the API boundary', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => response({ jobs: [{ company: 'A', title: 'Bad URL', job_category: 'software', url: 'javascript:alert(1)' }] }) })));
     expect((await fetchJobs()).jobs).toEqual([]);

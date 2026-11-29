@@ -24,6 +24,9 @@ describe('jobs access API', () => {
     expect(response.body.jobs).toHaveLength(10);
     expect(response.body.jobs[0].url).toBe('https://jobs.example.com/000');
     expect(response.body.access).toBe('guest');
+    expect(response.body.jobs.every((row: { hasDescription: boolean; description: null }) =>
+      row.hasDescription === true && row.description === null)).toBe(true);
+    expect(JSON.stringify(response.body)).not.toContain('Private description');
     expect(JSON.stringify(response.body)).not.toContain('https://jobs.example.com/010');
     expect(Object.keys(response.body).sort()).toEqual(['jobs', 'total', 'page', 'pageSize', 'access', 'previewLimit', 'requiresAuth', 'updatedAt', 'stale'].sort());
   });
@@ -48,10 +51,59 @@ describe('jobs access API', () => {
     const second = await createAuthenticatedRequest(user).get('/api/jobs?page=2').expect(200);
     expect(second.body.jobs).toHaveLength(20);
     expect(second.body.jobs[0].url).toBe('https://jobs.example.com/020');
+    expect(second.body.jobs[0]).toMatchObject({ hasDescription: true, description: 'Private description' });
     const last = await createAuthenticatedRequest(user).get('/api/jobs?page=3').expect(200);
     expect(last.body.jobs).toHaveLength(5);
     const beyond = await createAuthenticatedRequest(user).get('/api/jobs?page=4').expect(200);
     expect(beyond.body.jobs).toEqual([]);
+  });
+
+  it('normalizes HTML descriptions for signed-in readers and redacts them from the same snapshot for guests', async () => {
+    const description = `<h2>Backend &amp; Data</h2>
+      <p>שלום&nbsp;עולם<br>Build &rarr; ship</p>
+      <ul><li><strong>TypeScript</strong> experience<li>עבודה בצוות &#x1f680;</ul>
+      <script>secretScript()</script><style>.secretStyle { display: none }</style>
+      <template>secretTemplate</template><div hidden>secretHidden</div><!--secretComment-->
+      <p><a href="https://private.example" title="1 > 0">Read &lt;more&gt;</a></p>`;
+    const snapshot = payload([job({ description })]);
+    Object.freeze(snapshot.jobs[0]);
+    jest.mocked(jobsService.getSnapshot).mockResolvedValue({ payload: snapshot, stale: false });
+
+    const guest = createUnauthenticatedRequest();
+    const before = await guest.get('/api/jobs').expect(200);
+    const signedIn = await createAuthenticatedRequest(user).get('/api/jobs').expect(200);
+    const after = await guest.get('/api/jobs').expect(200);
+
+    expect(before.body.jobs[0]).toMatchObject({ hasDescription: true, description: null });
+    expect(after.body).toEqual(before.body);
+    expect(signedIn.body.jobs[0]).toMatchObject({
+      hasDescription: true,
+      description: 'Backend & Data\n\nשלום עולם\nBuild → ship\n\nTypeScript experience\nעבודה בצוות 🚀\n\nRead <more>',
+    });
+    expect(signedIn.headers['cache-control']).toBe('private, no-store');
+    expect(signedIn.headers.vary).toContain('Cookie');
+    expect(snapshot.jobs[0].description).toBe(description);
+  });
+
+  it('indicates availability only for descriptions with readable text', async () => {
+    const source = [null, '', '  \r\n ', '<p>&nbsp;&#x200b;&zwj;</p><!--comment--><ul><li></li></ul>',
+      '<img src="private" alt="metadata < here">', '  Use x<y &amp; z.\r\n\r\n  עבודה בצוות  ',
+      'Familiar with List<T>, List<I>, and vector<int>. Check x<y and z>0.'];
+    const jobs = source.map((description, i) => job({ description, url: `https://jobs.example.com/${i}` }));
+    jest.mocked(jobsService.getSnapshot).mockResolvedValue({ payload: payload(jobs), stale: false });
+
+    const guest = await createUnauthenticatedRequest().get('/api/jobs').expect(200);
+    const signedIn = await createAuthenticatedRequest(user).get('/api/jobs').expect(200);
+
+    for (const response of [guest, signedIn]) {
+      expect(response.body.jobs.map((row: { hasDescription: boolean }) => row.hasDescription))
+        .toEqual([false, false, false, false, false, true, true]);
+      expect(response.body.jobs.slice(0, 5).map((row: { description: string | null }) => row.description))
+        .toEqual([null, null, null, null, null]);
+    }
+    expect(guest.body.jobs[5].description).toBeNull();
+    expect(signedIn.body.jobs[5].description).toBe('Use x<y & z.\n\nעבודה בצוות');
+    expect(signedIn.body.jobs[6].description).toBe(source[6]);
   });
 
   it('applies all filters before computing the preview and total', async () => {
@@ -81,7 +133,7 @@ describe('jobs access API', () => {
     const response = await createUnauthenticatedRequest().get('/api/jobs').query({ company: 'Acme', search }).expect(200);
 
     expect(response.body.total).toBe(1);
-    expect(response.body.jobs).toEqual([target]);
+    expect(response.body.jobs).toEqual([{ ...target, hasDescription: true, description: null }]);
   });
 
   it('marks stale last-good results and exposes only a generic 503 for cold failures', async () => {

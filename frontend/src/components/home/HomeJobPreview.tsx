@@ -1,11 +1,17 @@
 import { useJobs } from '@/hooks/useJobs';
 import { useJobActions } from '@/hooks/useJobActions';
 import JobCard from '@/components/jobs/JobCard';
+import { jobIdentityKey } from '@/components/jobs/jobsData';
+import { useJobDescriptionReturn } from '@/components/jobs/useJobDescriptionReturn';
 import { Button } from '@/components/ui/button';
 
 export default function HomeJobPreview() {
-  const { data, isLoading, isError, refetch } = useJobs();
+  const { auth, data, isLoading, isError, refetch } = useJobs();
   const actions = useJobActions();
+  const jobs = data?.jobs.slice(0, 3) ?? [];
+  const { descriptionReaderId, openJobIndex, onSignIn } = useJobDescriptionReturn({
+    auth, jobs, access: data?.access, isLoading: isLoading || isError,
+  });
   if (isLoading)
     return (
       <div role="status" aria-label="Loading job previews" className="grid gap-4 lg:grid-cols-3">
@@ -26,7 +32,7 @@ export default function HomeJobPreview() {
         </Button>
       </div>
     );
-  if (!data?.jobs.length)
+  if (!jobs.length)
     return (
       <p className="rounded-xl border border-border bg-surface p-6 text-muted">
         No open roles right now. Check back for new opportunities.
@@ -34,10 +40,13 @@ export default function HomeJobPreview() {
     );
   return (
     <div className="grid items-stretch gap-4 lg:grid-cols-3">
-      {data.jobs.slice(0, 3).map((job) => (
+      {jobs.map((job, index) => (
         <JobCard
-          key={job.url}
+          key={jobIdentityKey(job)}
           job={job}
+          descriptionReaderId={descriptionReaderId}
+          shouldOpenDescription={index === openJobIndex}
+          onDescriptionSignIn={onSignIn}
           onSave={actions.saveJob}
           isSaved={actions.isSaved(job)}
           onApply={actions.markApplied}
