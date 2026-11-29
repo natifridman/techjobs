@@ -1,5 +1,9 @@
 import { defaultTreeAdapter, html, parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
+import type { Job } from './domain';
 
+const MAX_DESCRIPTION_BYTES = 64 * 1024;
+// Each feed refresh creates new job objects, so old entries expire with their snapshot.
+const descriptions = new WeakMap<Job, string | null>();
 const HTML_MARKUP = /<[!?]|<\/[a-z][a-z\d:-]*\s*>|<[a-z][a-z\d:-]*\s*\/>|<([a-z][a-z\d:-]*)(?=[\s/>])/gi;
 const HIDDEN_TAGS = new Set(['script', 'style', 'template', 'noscript', 'title', 'iframe', 'svg']);
 const PARAGRAPH_TAGS = new Set([
@@ -33,7 +37,9 @@ function readableText(value: string): string | null {
 }
 
 export function normalizeJobDescription(source: string | null): string | null {
-  if (!source?.trim()) return null;
+  if (!source || source.length > MAX_DESCRIPTION_BYTES || Buffer.byteLength(source, 'utf8') > MAX_DESCRIPTION_BYTES) {
+    return null;
+  }
 
   const isHtml = source.includes('<') && hasHtmlMarkup(source);
   if (!isHtml && !source.includes('&')) return readableText(source);
@@ -69,4 +75,13 @@ export function normalizeJobDescription(source: string | null): string | null {
   }
 
   return readableText(parts.join(''));
+}
+
+export function getJobDescription(job: Job): string | null {
+  const cached = descriptions.get(job);
+  if (cached !== undefined) return cached;
+
+  const description = normalizeJobDescription(job.description);
+  descriptions.set(job, description);
+  return description;
 }

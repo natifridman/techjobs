@@ -96,7 +96,7 @@ The public catalog also includes open-only `categoryCounts` for role discovery; 
 
 Responses include `jobs`, `total`, `page`, `pageSize`, `access`, `previewLimit`, `requiresAuth`, `updatedAt`, and `stale`. Guests requesting later pages receive `401 AUTH_REQUIRED`. Client-supplied limits or access flags cannot expand the preview. Job and auth responses use private/no-store caching; browser query caches are isolated by access scope and cleared on sign-out.
 
-Each job in `GET /api/jobs` has a `hasDescription` flag. Guests receive `description: null`. Signed-in users receive plain text when the feed supplies a readable description. They can expand it on the home page, in search results, or on a company profile. Signing in from a card returns the reader to the selected listing when it is still present. Deploy the API before the frontend when rolling out this feature.
+Each job in `GET /api/jobs` has a `hasDescription` flag. Guests receive `description: null`. Signed-in users receive plain text when the feed supplies a readable description of up to 64 KiB in UTF-8. Jobs with larger descriptions still appear in results. Readers can expand available descriptions on the home page, in search results, or on a company profile. Signing in from a card returns the reader to the selected listing when it is still present. Deploy the API before the frontend when rolling out this feature.
 
 Local guest saves and application tracking remain available and reconcile into the account after sign-in. Account data continues to live in Supabase Postgres; no jobs-table migration is required.
 

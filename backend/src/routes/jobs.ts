@@ -4,7 +4,7 @@ import { jobsService, JobsUnavailable } from '../jobs/service';
 import { buildCompanyMatches } from '../jobs/companyMatches';
 import { buildCatalog, suggestJobCorrection, suggestJobTitles, filterJobs, InvalidJobsQuery, parseJobsQuery } from '../jobs/query';
 import { csvFileName, jobsToCsv } from '../jobs/exportCsv';
-import { normalizeJobDescription } from '../jobs/description';
+import { getJobDescription } from '../jobs/description';
 
 export const GUEST_PREVIEW_LIMIT = 10;
 export const AUTHENTICATED_PAGE_SIZE = 20;
@@ -75,7 +75,7 @@ router.get('/', async (req: Request, res: Response) => {
     const pageSize = authenticated ? AUTHENTICATED_PAGE_SIZE : GUEST_PREVIEW_LIMIT;
     const start = (page - 1) * pageSize;
     const jobs = matching.slice(start, start + pageSize).map(job => {
-      const description = normalizeJobDescription(job.description);
+      const description = getJobDescription(job);
       return { ...job, hasDescription: description !== null, description: authenticated ? description : null };
     });
     return res.json({

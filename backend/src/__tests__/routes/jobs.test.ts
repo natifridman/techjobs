@@ -1,3 +1,4 @@
+import * as parse5 from 'parse5';
 import { createAuthenticatedRequest, createUnauthenticatedRequest } from '../helpers/testRequest';
 import { jobsService, JobsUnavailable } from '../../jobs/service';
 import { job, manyJobs, payload } from '../jobs/fixtures';
@@ -83,6 +84,47 @@ describe('jobs access API', () => {
     expect(signedIn.headers['cache-control']).toBe('private, no-store');
     expect(signedIn.headers.vary).toContain('Cookie');
     expect(snapshot.jobs[0].description).toBe(description);
+  });
+
+  it('accepts 64 KiB of UTF-8 HTML and skips parsing an oversized description while keeping its listing', async () => {
+    const text = 'א' + 'x'.repeat(64 * 1024 - Buffer.byteLength('<p>א</p>'));
+    const atLimit = `<p>${text}</p>`;
+    const oversized = atLimit + ' ';
+    const jobs = [job({ description: atLimit }), job({ description: oversized, url: 'https://jobs.example.com/2' })];
+    jest.mocked(jobsService.getSnapshot).mockResolvedValue({ payload: payload(jobs), stale: false });
+    const parse = jest.spyOn(parse5, 'parseFragment');
+
+    const guest = await createUnauthenticatedRequest().get('/api/jobs').expect(200);
+    const member = await createAuthenticatedRequest(user).get('/api/jobs').expect(200);
+    expect(guest.body.jobs[0]).toMatchObject({ hasDescription: true, description: null });
+    expect(member.body.jobs[0]).toMatchObject({ hasDescription: true, description: text });
+    for (const result of [guest, member]) {
+      expect(result.body.jobs[1]).toMatchObject({ url: jobs[1].url, hasDescription: false, description: null });
+    }
+    expect(parse).not.toHaveBeenCalledWith(oversized);
+  });
+
+  it('reuses both text and empty results across sessions and picks up changes in a fresh snapshot', async () => {
+    const first = job({ description: '<p>Original text</p>' });
+    const second = job({ description: '<br>', url: 'https://jobs.example.com/2' });
+    const snapshot = jest.mocked(jobsService.getSnapshot);
+    snapshot.mockResolvedValue({ payload: payload([first, second]), stale: false });
+    const parse = jest.spyOn(parse5, 'parseFragment');
+    const member = createAuthenticatedRequest(user);
+
+    await createUnauthenticatedRequest().get('/api/jobs').expect(200);
+    const cached = await member.get('/api/jobs').expect(200);
+    expect(cached.body.jobs.map((row: { description: string | null }) => row.description)).toEqual(['Original text', null]);
+    expect(parse).toHaveBeenCalledTimes(2);
+
+    const nextPayload = payload([
+      { ...first, description: '<br>' },
+      { ...second, description: '<p>New text</p>' },
+    ]);
+    snapshot.mockResolvedValue({ payload: nextPayload, stale: false });
+    const refreshed = await member.get('/api/jobs').expect(200);
+    expect(refreshed.body.jobs.map((row: { description: string | null }) => row.description)).toEqual([null, 'New text']);
+    expect(parse).toHaveBeenCalledTimes(4);
   });
 
   it('indicates availability only for descriptions with readable text', async () => {
