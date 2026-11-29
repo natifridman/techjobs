@@ -27,7 +27,7 @@ export default function CompanyProfile() {
   const location = useLocation();
   const auth = useAuth();
   const catalog = useJobsCatalog();
-  const state = useJobsFilters(catalog.data?.facets.cities, auth.isLoading || auth.isAuthenticated, 'name');
+  const state = useJobsFilters(catalog.data, auth.isLoading || auth.isAuthenticated, 'name');
   const name = state.company;
   const directory = location.state?.directoryUrl;
   const directoryUrl =
@@ -44,7 +44,9 @@ export default function CompanyProfile() {
   });
   const websiteUrl = companyWebsiteUrl(metadata.isError ? null : metadata.data?.website_url)
     || companyWebsiteUrl(company?.websiteUrl);
-  const jobs = useJobs(state.query, Boolean(name));
+  const waitingForCities = state.filters.cities.length > 0 && catalog.isLoading;
+  const jobs = useJobs(state.query, Boolean(name) && !waitingForCities);
+  const isLoadingJobs = waitingForCities || jobs.isLoading;
   const cityLabels = catalog.data?.cityLabels || {};
   if (!name)
     return (
@@ -125,7 +127,7 @@ export default function CompanyProfile() {
           <div>
             <h2 className="text-lg font-semibold text-warm-900">Open positions</h2>
             <p role="status" className="mt-1 text-xs text-warm-500">
-              {jobs.isLoading
+              {isLoadingJobs
                 ? 'Loading jobs…'
                 : `Showing ${jobs.data?.jobs.length || 0} of ${(jobs.data?.total || 0).toLocaleString()} matching jobs`}
             </p>
@@ -178,7 +180,7 @@ export default function CompanyProfile() {
         )}
         <JobResults
           data={jobs.data}
-          isLoading={jobs.isLoading}
+          isLoading={isLoadingJobs}
           isError={jobs.isError}
           refetch={jobs.refetch}
           page={state.page}

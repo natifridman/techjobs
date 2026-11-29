@@ -1,24 +1,25 @@
 import { useCallback, useEffect, useMemo, useState, type SetStateAction } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
-import { jobsQueryParams } from '@/api/jobs';
+import { jobsQueryParams, type JobsCatalog } from '@/api/jobs';
 import { citiesInArea, selectedCities } from '@/components/jobs/geography';
 import { EMPTY_FILTERS, filtersToQuery, readJobsFilters, type Filters } from '@/components/jobs/filters';
 
 /** The URL owns committed filters; the text field alone waits 250ms before committing. */
-export function useJobsFilters(cities?: string[], allowPagination = true, companyParam: 'company' | 'name' = 'company') {
+export function useJobsFilters(catalog?: JobsCatalog, allowPagination = true, companyParam: 'company' | 'name' = 'company') {
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const parsed = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    const result = readJobsFilters(params, cities);
+    const cities = catalog?.facets.cities;
+    const result = readJobsFilters(params, catalog);
     if (companyParam === 'name') result.company = params.get('name')?.trim() || '';
     // Migrate legacy area URLs into explicit city selections once the catalog is ready.
     if (cities && result.filters.cities.length === 0 && result.filters.regions.length && result.filters.regions.every(area => citiesInArea(area, cities).length > 0)) {
       result.filters = { ...result.filters, cities: selectedCities(result.filters, cities).sort(), regions: [] };
     }
     return result;
-  }, [location.search, cities, companyParam]);
+  }, [location.search, catalog, companyParam]);
   const { filters, company } = parsed;
   const page = allowPagination ? parsed.page : 1;
   const [input, setInput] = useState({ key: location.key, company, value: filters.search, pendingSearch: null as string | null });

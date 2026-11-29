@@ -12,7 +12,7 @@ const data=payload([
  job({url:'https://jobs.example.com/legacy',cities:[],regions:['judea-samaria']}),
  job({url:'https://jobs.example.com/unrelated',cities:['Yavne'],regions:['shfela']}),
 ]);
-const roundTrip=(f)=>readJobsFilters(jobsQueryParams(filtersToQuery(f)),available).filters;
+const roundTrip=(f)=>readJobsFilters(jobsQueryParams(filtersToQuery(f)),{facets:{cities:available},cityLabels:{}}).filters;
 const matches=(f)=>{
  const params=jobsQueryParams(filtersToQuery(f));
  const query=Object.fromEntries([...new Set(params.keys())].map(key=>[key,params.getAll(key).length>1?params.getAll(key):params.get(key)]));

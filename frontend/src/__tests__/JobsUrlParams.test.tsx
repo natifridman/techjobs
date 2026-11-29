@@ -127,6 +127,22 @@ describe('Jobs URL params', () => {
     // Results can settle before the catalog-driven URL replacement commits.
     await waitFor(() => expect(screen.getByTestId('location').textContent).not.toContain('city='));
   });
+  it.each([
+    ['/jobs', 'TLV'], ['/jobs', 'תל אביב'], ['/company?name=A', 'TLV'], ['/company?name=A', 'תל אביב'],
+  ])('keeps %s scoped to %s from the first jobs request', async (route, alias) => {
+    const rows = JOBS.map(job => ({ ...job, company: 'A' }));
+    const calls = mockApi(rows, undefined, undefined, {}, { cityAliases: { 'Tel Aviv': ['TLV'] } });
+    const profile = route.startsWith('/company');
+    const params = new URLSearchParams({ city: alias });
+    renderJobs(route + (profile ? '&' : '?') + params, profile);
+    await screen.findByRole('article', { name: 'Backend Engineer at A' });
+    expect(screen.queryByRole('article', { name: 'Product Designer at A' })).toBeNull();
+    const expectedUrl = route + (profile ? '&' : '?') + 'city=Tel+Aviv';
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(expectedUrl));
+    const requests = calls.filter(url => url.pathname === '/api/jobs');
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.map(url => url.searchParams.getAll('city'))).toEqual(requests.map(() => ['Tel Aviv']));
+  });
   it('keeps a valid city parameter', async () => {
     mockApi(); renderJobs('/jobs?city=Tel Aviv'); await screen.findByText('Backend Engineer'); expect(screen.queryByText('Product Designer')).toBeNull();
   });

@@ -33,7 +33,7 @@ function addAliases(aliases: Aliases, to: string, values: string[]) {
 }
 
 const skills = new Set([
-  'angular', 'ansible', 'aws', 'azure', 'bash', 'c#', 'c++', 'ci/cd', 'cobol', 'css',
+  'angular', 'ansible', 'aws', 'azure', 'bash', 'c', 'c#', 'c++', 'ci/cd', 'cobol', 'css',
   'cypress', 'dart', 'databricks', 'django', 'docker', 'dotnet', 'elasticsearch', 'elixir', 'express.js',
   'f#', 'fastapi', 'figma', 'flask', 'flutter', 'gcp', 'git', 'gitlab', 'golang', 'graphql', 'grpc',
   'html', 'java', 'javascript', 'jenkins', 'jira', 'kafka', 'kibana', 'kotlin', 'kubernetes', 'laravel',
@@ -90,7 +90,10 @@ function programmingGo(terms: string[], index: number, field: Field): boolean {
   if (field === 'query' || field === 'technology') return true;
   if (field === 'structured') return false;
   if (skills.has(before) || skills.has(after)) return true;
-  if (field === 'title') return programmingRoles.has(before) || programmingRoles.has(after);
+  if (field === 'title') {
+    return programmingRoles.has(before) || programmingRoles.has(after) ||
+      sameTermsAt(terms, ['team', 'lead'], index + 1) || sameTermsAt(terms, ['team', 'lead'], index - 2);
+  }
   return after === 'programming' || after === 'language' ||
     (before === 'in' && ['written', 'programming', 'coding', 'developed'].includes(terms[index - 2])) ||
     (before === 'with' && ['experience', 'proficiency'].includes(terms[index - 2]));
@@ -98,6 +101,11 @@ function programmingGo(terms: string[], index: number, field: Field): boolean {
 
 function sameTermsAt(terms: string[], phrase: string[], start: number): boolean {
   return phrase.every((term, offset) => terms[start + offset] === term);
+}
+
+function isDescriptionSkill(term: string, index: number, terms: string[]): boolean {
+  if (term === 'c' && (terms[index - 1] === 'series' || ['level', 'suite'].includes(terms[index + 1]))) return false;
+  return skills.has(term);
 }
 
 function foldAliases(terms: string[], field: Field, cities?: Aliases): string[] {
@@ -189,7 +197,7 @@ export function getJobsSearchIndex(payload: JobsPayload): SearchIndex {
     for (const technology of job.technologies) addField(structured, technology, 'technology');
 
     const description = job.description?.replace(/<\/?[a-z][^>]*>/gi, ' ') || null;
-    const descriptionSkills = new Set(foldAliases(tokens(description), 'description').filter(term => skills.has(term)));
+    const descriptionSkills = new Set(foldAliases(tokens(description), 'description').filter(isDescriptionSkill));
     const canSuggestTitle = queryTerms(rawTitleTerms, cities).every(term => structured.has(term) || descriptionSkills.has(term));
     return { job, title, titlePhrase, titleTerms, companyWords, structured, descriptionSkills, canSuggestTitle };
   });

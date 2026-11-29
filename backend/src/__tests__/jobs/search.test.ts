@@ -1,4 +1,4 @@
-import { filterJobs, parseJobsQuery } from '../../jobs/query';
+import { filterJobs, parseJobsQuery, suggestJobTitles } from '../../jobs/query';
 import * as search from '../../jobs/search';
 import { createJobsService, JOBS_CACHE_TTL_MS, JOBS_RETRY_DELAY_MS, jobsService } from '../../jobs/service';
 import { createAuthenticatedRequest, createUnauthenticatedRequest } from '../helpers/testRequest';
@@ -49,10 +49,14 @@ describe('keyword matching', () => {
       record('dotnet', { description: 'Develop tooling with .NET and Node.js.' }),
       record('javascript', { title: 'JavaScript Developer' }), record('java', { technologies: ['Java'] }),
       record('net', { title: 'Net Revenue Analyst' }), record('c', { title: 'C Developer' }),
+      record('c-description', { description: 'Experience with C is required.' }),
+      record('c-tag', { technologies: ['C'] }),
+      record('other-languages', { description: 'We use C# and C++.' }),
+      record('funding', { description: 'Support C-level executives at our Series C startup.' }),
     ]);
-    expect(matches(data, { search: 'C++' })).toEqual(['cpp']);
-    expect(matches(data, { search: 'C#' })).toEqual(['csharp']);
-    expect(matches(data, { search: 'C' })).toEqual(['c']);
+    expect(matches(data, { search: 'C++' })).toEqual(['cpp', 'other-languages']);
+    expect(matches(data, { search: 'C#' })).toEqual(['csharp', 'other-languages']);
+    expect(matches(data, { search: 'C' })).toEqual(['c', 'c-tag', 'c-description']);
     expect(matches(data, { search: 'Java' })).toEqual(['java']);
     expect(matches(data, { search: 'dotnet nodejs' })).toEqual(['dotnet']);
     expect(matches(data, { search: '.NET' })).toEqual(['dotnet']);
@@ -71,6 +75,19 @@ describe('keyword matching', () => {
     expect(matches(data, { search: 'GO' })).toEqual(['title', 'tag', 'context', 'golang']);
     expect(matches(data, { search: 'Golang backend' })).toEqual(['title']);
     expect(matches(data, { search: 'go to market' })).toEqual(['market']);
+  });
+
+  it('finds and suggests Go team leads from the title alone', () => {
+    const data = payload([
+      record('lead', { title: 'Go Team Lead' }),
+      record('reversed', { title: 'Team Lead (Go)' }),
+      record('developer', { title: 'Go Developer' }),
+      record('sales', { title: 'Go-to-Market Team Lead' }),
+    ]);
+    expect(matches(data, { search: 'Go' }).sort()).toEqual(['developer', 'lead', 'reversed']);
+    expect(matches(data, { search: 'Go Team Lead' })[0]).toBe('lead');
+    const { filters } = parseJobsQuery({ search: 'Go Team' });
+    expect(suggestJobTitles(data, filters).map(item => item.text)).toContain('Go Team Lead');
   });
 
   it('recognizes conventional abbreviations and limits employer prefixes to the final ordinary term', () => {

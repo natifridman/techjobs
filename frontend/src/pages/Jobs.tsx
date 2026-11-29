@@ -28,7 +28,7 @@ export default function Jobs() {
   const cityLabels = catalog.data?.cityLabels || EMPTY_CITY_LABELS;
   const cities = useMemo(() => catalog.data?.facets.cities
     .slice().sort((a, b) => (cityLabels[a] || a).localeCompare(cityLabels[b] || b)), [catalog.data, cityLabels]);
-  const state = useJobsFilters(cities, auth.isLoading || auth.isAuthenticated);
+  const state = useJobsFilters(catalog.data, auth.isLoading || auth.isAuthenticated);
   const jobs = useJobs(state.query, catalog.isSuccess || catalog.isError);
   const [filterOpen, setFilterOpen] = useState(false);
   const [exporting, setExporting] = useState(false);

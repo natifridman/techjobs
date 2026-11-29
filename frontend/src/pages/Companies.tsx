@@ -11,7 +11,7 @@ import AddCompanyModal from '@/components/AddCompanyModal';
 import { useJobsCatalog } from '@/hooks/useJobs';
 import { companyMatchesParams, fetchCompanyMatches } from '@/api/companyMatches';
 import { CATEGORY_LABELS } from '@/components/jobs/jobsData';
-import { locationLabel } from '@/lib/locations';
+import { locationLabel, resolveLocation } from '@/lib/locations';
 
 const PAGE_SIZE = 24;
 export default function Companies() {
@@ -22,9 +22,12 @@ export default function Companies() {
   const searchInput = params.get('search') || '';
   const search = searchInput.trim();
   const category = params.get('category') || '';
-  const city = params.get('city') || '';
+  const cityParam = params.get('city') || '';
   const sort = params.get('sort') === 'name' ? 'name' : 'jobs';
   const catalog = useJobsCatalog();
+  const city = catalog.data && cityParam
+    ? resolveLocation(cityParam, catalog.data.facets.cities, catalog.data.cityLabels, catalog.data.cityAliases) ?? cityParam
+    : cityParam;
   const [settledSearch, setSettledSearch] = useState(search);
   useEffect(() => {
     if (search === settledSearch) return;
@@ -32,7 +35,7 @@ export default function Companies() {
     return () => clearTimeout(timer);
   }, [search, settledSearch]);
   const activeFilters = Boolean(search || category || city);
-  const waitingForSearch = Boolean(search) && settledSearch !== search;
+  const waitingForSearch = (Boolean(search) && settledSearch !== search) || (Boolean(cityParam) && catalog.isLoading);
   const matchesParams = companyMatchesParams({
     search: search ? settledSearch : '',
     category: category ? [category] : [],
@@ -59,17 +62,21 @@ export default function Companies() {
   const requestedPage = Number(params.get('page') || 1);
   const page = Math.min(pages, Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1);
   useEffect(() => {
-    if (isLoading || !data || !params.has('page') || params.get('page') === String(page)) return;
+    const normalizePage = !isLoading && data && params.has('page') && params.get('page') !== String(page);
+    if (city === cityParam && !normalizePage) return;
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
-        if (page === 1) next.delete('page');
-        else next.set('page', String(page));
+        if (city !== cityParam) next.set('city', city);
+        if (normalizePage) {
+          if (page === 1) next.delete('page');
+          else next.set('page', String(page));
+        }
         return next;
       },
       { replace: true },
     );
-  }, [data, isLoading, page, params, setParams]);
+  }, [city, cityParam, data, isLoading, page, params, setParams]);
   const change = (key: string, value: string, replace = false) =>
     setParams(
       (previous) => {

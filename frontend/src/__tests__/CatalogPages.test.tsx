@@ -122,7 +122,7 @@ describe('catalog pages', () => {
         companies: query.get('category') === 'software' ? companies : [],
       });
     }));
-    renderPage(<Companies />, '/companies?search=engineer&category=software&city=Tel+Aviv&sort=name');
+    renderPage(<Companies />, '/companies?search=engineer&category=software&city=TLV&sort=name');
     await screen.findByRole('heading', { name: 'Team 00' });
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(24);
     expect(queries[0].toString()).toBe('search=engineer&category=software&city=Tel+Aviv');
