@@ -1,8 +1,8 @@
 import { CATEGORY_LABELS, REGION_LABELS } from './jobsData';
-import type { JobsQuery } from '@/api/jobs';
+import { readJobsSort, type JobsQuery, type JobsSort } from '@/api/jobs';
 
 export interface Filters {
-  sort?: 'balanced' | 'recent';
+  sort?: JobsSort;
   search: string;
   jobCategories: string[];
   workModels: string[];
@@ -30,8 +30,8 @@ export function readJobsFilters(params: URLSearchParams, cities?: string[]) {
   const page = /^\d+$/.test(pageValue) && Number.isSafeInteger(Number(pageValue)) && Number(pageValue) > 0
     ? Number(pageValue) : 1;
   const filters: Filters = {
-    sort: params.get('sort') === 'recent' ? 'recent' : 'balanced',
-    search: params.get('search') || '',
+    sort: readJobsSort(params.get('sort')),
+    search: params.get('search')?.trim() || '',
     jobCategories: values('category', Object.keys(CATEGORY_LABELS)),
     cities: values('city', cities),
     regions: values('region', Object.keys(REGION_LABELS)),

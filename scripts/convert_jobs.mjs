@@ -3,6 +3,7 @@
 // Usage: node scripts/convert_jobs.mjs <input jobs.json> <output jobs.json>
 import fs from 'node:fs';
 import path from 'node:path';
+import cityRegistry from '../backend/src/jobs/cityRegistry.json' with { type: 'json' };
 
 const isMain = !!process.argv[1] && process.argv[1].endsWith('convert_jobs.mjs');
 const [,, inputPath, outputPath] = process.argv;
@@ -10,72 +11,6 @@ if (isMain && (!inputPath || !outputPath)) {
   console.error('Usage: node scripts/convert_jobs.mjs <input jobs.json> <output jobs.json>');
   process.exit(1);
 }
-
-// --- City normalization: canonical English name + Hebrew display name ---
-// Variants are matched lowercase, longest first, as substring of the raw city.
-const CITIES = [
-  ['Tel Aviv', 'תל אביב-יפו', ['israel: tel aviv', 'tel aviv-yafo', 'tel aviv yafo', 'tel-aviv', 'tel aviv', '\\btlv\\b', 'ת"א', 'תל אביב']],
-  ['Jerusalem', 'ירושלים', ['jerusalem', 'ירושלים']],
-  ['Haifa', 'חיפה', ['haifa', 'חיפה']],
-  ['Herzliya', 'הרצליה', ['herzliya', 'herzeliya', 'hertzelia', 'הרצליה']],
-  ["Ra'anana", 'רעננה', ["ra'anana", 'raanana', 'רעננה']],
-  ['Petah Tikva', 'פתח תקווה', ['petah tikva', 'petah-tikva', 'petach tikva', 'petah tiqwa', 'פתח תקווה']],
-  ['Ramat Gan', 'רמת גן', ['ramat gan', 'ramat-gan', 'רמת גן']],
-  ['Ramat HaSharon', 'רמת השרון', ['ramat hasharon', 'ramat hasharon', 'רמת השרון']],
-  ['Hod HaSharon', 'הוד השרון', ['hod hasharon', 'hod hasharon', 'הוד השרון']],
-  ['Netanya', 'נתניה', ['netanya', 'נתניה']],
-  ['Rehovot', 'רחובות', ['rehovot', 'רחובות']],
-  ['Beer Sheva', 'באר שבע', ["be'er sheva", 'beer sheva', 'beersheba', 'באר שבע']],
-  ['Beer Yaakov', 'באר יעקב', ['beer yaakov', "be'er yaakov", 'באר יעקב']],
-  ['Kfar Saba', 'כפר סבא', ['kfar saba', 'kfar-saba', 'kefar sava', 'כפר סבא']],
-  ['Rosh HaAyin', 'ראש העין', ["rosh haayin", "rosh ha'ayin", 'rosh haayin', 'ראש העין']],
-  ['Yokneam', 'יקנעם', ['yokneam', 'yoqneam', 'יקנעם']],
-  ['Migdal HaEmek', 'מגדל העמק', ["migdal ha'emek", 'migdal haemek', 'migdal ha-emek', 'מגדל העמק']],
-  ['Karmiel', 'כרמיאל', ['karmiel', 'כרמיאל']],
-  ['Holon', 'חולון', ['holon', 'חולון']],
-  ['Bat Yam', 'בת ים', ['bat yam', 'בת ים']],
-  ['Yavne', 'יבנה', ['yavne', 'יבנה']],
-  ["Modi'in", 'מודיעין', ["modi'in", 'modiin', 'מודיעין']],
-  ['Ashdod', 'אשדוד', ['ashdod', 'אשדוד']],
-  ['Ashkelon', 'אשקלון', ['ashkelon', 'אשקלון']],
-  ['Lod', 'לוד', ['\blod\b', 'לוד']],
-  ['Ramla', 'רמלה', ['ramla', 'רמלה']],
-  ['Rishon LeZion', 'ראשון לציון', ['rishon lezion', 'rishon le-zion', 'rishon le zion', 'ראשון לציון']],
-  ['Bnei Brak', 'בני ברק', ['bnei brak', 'בני ברק']],
-  ['Givatayim', 'גבעתיים', ['givatayim', "giv'atayim", 'גבעתיים']],
-  ['Ness Ziona', 'נס ציונה', ['ness ziona', 'nes ziona', 'נס ציונה']],
-  ['Caesarea', 'קיסריה', ['caesarea', 'קיסריה']],
-  ['Nazareth', 'נצרת', ['nazareth', 'נצרת']],
-  ['Eilat', 'אילת', ['eilat', 'אילת']],
-  ['Beit Shemesh', 'בית שמש', ['beit shemesh', 'bet shemesh', 'בית שמש']],
-  ['Or Yehuda', 'אור יהודה', ['or yehuda', 'אור יהודה']],
-  ['Yehud', 'יהוד', ['yehud', 'יהוד']],
-  ['Kiryat Gat', 'קריית גת', ['kiryat-gat', 'kiryat gat', 'qiryat gat', 'קרית גת', 'קריית גת']],
-  ['Kiryat Shmona', 'קריית שמונה', ['kiryat shmona', 'קרית שמונה', 'קריית שמונה']],
-  ['Tiberias', 'טבריה', ['tiberias', 'טבריה']],
-  ['Afula', 'עפולה', ['afula', 'עפולה']],
-  ['Acre', 'עכו', ['\bacre\b', 'akko', 'עכו']],
-  ['Zefat', 'צפת', ['zefat', 'safed', 'צפת']],
-  ['Ariel', 'אריאל', ['\bariel\b', 'אריאל']],
-  ['Katzrin', 'קצרין', ['katzrin', 'qatzrin', 'קצרין']],
-  ['Ben Gurion Airport', 'נתב"ג', ['ben gurion airport', 'נמל תעופה בן-גוריון', 'נתב"ג', 'נתב״ג']],
-  ['Shefayim', 'שפיים', ['shefayim', 'שפיים']],
-  ['Dimona', 'דימונה', ['dimona', 'דימונה']],
-  ["Sha'ar HaGolan", 'שער הגולן', ["sha'ar hagolan", 'שער הגולן']],
-  ['Sderot', 'שדרות', ['sderot', 'שדרות']],
-  ['Beit HaEmek', 'בית העמק', ['beit haemek', 'בית העמק']],
-  ['Shfela', 'שפלה', ['שפלה']],
-  ['Ramat HaGolan', 'רמת הגולן', ['ramat hagolan', 'רמת הגולן']],
-  ['Kiryat Bialik', 'קריית ביאליק', ['kiryat bialik', 'קריית ביאליק', 'קרית ביאליק']],
-  ['Kiryat Ono', 'קריית אונו', ['kiryat ono', 'קריית אונו', 'קרית אונו']],
-  ["Yizre'el", 'יזרעאל', ["yizre'el", 'yizreel', 'יזרעאל']],
-  ['Central District', 'מרכז', ['מרכז']],
-  ['Northern District', 'צפון', ['צפון']],
-  ['Southern District', 'דרום', ['דרום']],
-  ['Dalton', 'דלתון', ['dalton', 'דלתון']],
-  ['Kfar Netter', 'כפר נטר', ['kfar netter', 'kfar-netter', 'כפר נטר']],
-  ['Magal', 'מגל', ['kibbutz magal', 'מגל']],
-];
 
 // Canonical city -> region slug. One location registry: regions are DERIVED
 // from the canonical cities below, never assembled independently, so the
@@ -120,20 +55,16 @@ export function deriveRegions(cities, regionsAnnotations, regionAnnotation) {
 // Pre-compile matchers. The canonical name and plain ASCII aliases match on
 // word boundaries ("Lodging" is not Lod, "holonistic" is not Holon); Hebrew
 // aliases stay substring because JS \b does not see non-ASCII letters as
-// word chars. Longest name wins, regex or not - keep PORT in sync with
-// techjob_map lib/cities.mjs.
+// word chars. Longest name wins.
 const escapeRe = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const CITY_MATCHERS = [];
-for (const [en, he, variants] of CITIES) {
-  CITY_MATCHERS.push({ en, he, len: en.length, test: new RegExp(`\\b${escapeRe(en)}\\b`, 'i'), needle: null });
-  for (const v of variants) {
-    const isRegex = v.includes('\\b');
-    const asciiPlain = !isRegex && /^[\x20-\x7E]+$/.test(v);
+for (const [en, { label: he, aliases }] of Object.entries(cityRegistry)) {
+  for (const name of [en, he, ...aliases]) {
+    const ascii = /^[\x20-\x7E]+$/.test(name);
     CITY_MATCHERS.push({
-      en, he,
-      len: v.replace(/\\b/g, '').length,
-      test: isRegex ? new RegExp(v, 'i') : asciiPlain ? new RegExp(`\\b${escapeRe(v)}\\b`, 'i') : null,
-      needle: isRegex || asciiPlain ? null : v.toLowerCase(),
+      en, he, len: name.length,
+      test: ascii ? new RegExp(`\\b${escapeRe(name)}\\b`, 'i') : null,
+      needle: ascii ? null : name.toLowerCase(),
     });
   }
 }
@@ -352,7 +283,7 @@ const payload = {
   updatedAt: new Date().toISOString(),
   count: jobs.length,
   // canonical city -> display label (Hebrew where known) for the city facet
-  cityLabels: Object.fromEntries(CITIES.map(([en, he]) => [en, he])),
+  cityLabels: Object.fromEntries(Object.entries(cityRegistry).map(([city, { label }]) => [city, label])),
   jobs,
 };
 fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Building2, ChevronLeft, ChevronRight, MapPin, Plus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import CompanyLogo from '@/components/CompanyLogo';
 import CatalogFreshness from '@/components/CatalogFreshness';
 import AddCompanyModal from '@/components/AddCompanyModal';
 import { useJobsCatalog } from '@/hooks/useJobs';
+import { companyMatchesParams, fetchCompanyMatches } from '@/api/companyMatches';
 import { CATEGORY_LABELS } from '@/components/jobs/jobsData';
 import { locationLabel } from '@/lib/locations';
 
@@ -17,32 +19,42 @@ export default function Companies() {
   const location = useLocation();
   const [suggesting, setSuggesting] = useState(false);
   const resultsRef = useRef<HTMLParagraphElement>(null);
-  const search = params.get('search') || '';
+  const searchInput = params.get('search') || '';
+  const search = searchInput.trim();
   const category = params.get('category') || '';
   const city = params.get('city') || '';
   const sort = params.get('sort') === 'name' ? 'name' : 'jobs';
-  const { data, isLoading, isError, refetch } = useJobsCatalog();
-  const companies = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    return (data?.companies || [])
-      .filter(
-        (company) =>
-          (!category || company.jobCategories.includes(category)) &&
-          (!city || company.locations.includes(city)) &&
-          (!query ||
-            [
-              company.name,
-              ...company.categories,
-              ...company.jobCategories.map((role) => CATEGORY_LABELS[role] || role),
-              ...company.locations.flatMap((value) => [value, data?.cityLabels[value] || '']),
-            ].some((value) => value.toLocaleLowerCase().includes(query))),
-      )
-      .sort((a, b) =>
-        sort === 'name'
-          ? a.name.localeCompare(b.name)
-          : b.jobCount - a.jobCount || a.name.localeCompare(b.name),
-      );
-  }, [data, search, category, city, sort]);
+  const catalog = useJobsCatalog();
+  const [settledSearch, setSettledSearch] = useState(search);
+  useEffect(() => {
+    if (search === settledSearch) return;
+    const timer = setTimeout(() => setSettledSearch(search), 250);
+    return () => clearTimeout(timer);
+  }, [search, settledSearch]);
+  const activeFilters = Boolean(search || category || city);
+  const waitingForSearch = Boolean(search) && settledSearch !== search;
+  const matchesParams = companyMatchesParams({
+    search: search ? settledSearch : '',
+    category: category ? [category] : [],
+    city: city ? [city] : [],
+  });
+  const matches = useQuery({
+    queryKey: ['companyMatches', matchesParams.toString()],
+    queryFn: ({ signal }) => fetchCompanyMatches(matchesParams, signal),
+    enabled: activeFilters && !waitingForSearch,
+    staleTime: 60_000,
+  });
+  const results = activeFilters ? matches : catalog;
+  const { data, isError, refetch } = results;
+  const isLoading = waitingForSearch || results.isLoading;
+  const companies = useMemo(
+    () => [...(data?.companies || [])].sort((a, b) =>
+      sort === 'name'
+        ? a.name.localeCompare(b.name)
+        : b.jobCount - a.jobCount || a.name.localeCompare(b.name),
+    ),
+    [data, sort],
+  );
   const pages = Math.max(1, Math.ceil(companies.length / PAGE_SIZE));
   const requestedPage = Number(params.get('page') || 1);
   const page = Math.min(pages, Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1);
@@ -78,6 +90,7 @@ export default function Companies() {
     });
   };
   const directoryUrl = location.pathname + location.search;
+  const profileFilters = matchesParams.toString();
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
       <div className="section-heading">
@@ -102,7 +115,7 @@ export default function Companies() {
       <div className="mt-7 rounded-2xl border border-border bg-surface p-4 shadow-sm">
         <div className="relative">
           <label htmlFor="company-search" className="sr-only">
-            Search companies, roles or locations
+            Search by title, skill, company or location
           </label>
           <Search
             className="pointer-events-none absolute left-3 top-3.5 h-5 w-5 text-muted"
@@ -111,9 +124,9 @@ export default function Companies() {
           <Input
             id="company-search"
             type="search"
-            value={search}
+            value={searchInput}
             onChange={(event) => change('search', event.target.value, true)}
-            placeholder="Search companies, roles or locations"
+            placeholder="Job title, skill, company or city"
             className="h-12 bg-page pl-10 text-base"
           />
         </div>
@@ -147,9 +160,10 @@ export default function Companies() {
               onChange={(event) => change('city', event.target.value)}
             >
               <option value="">All locations</option>
-              {data?.facets.cities.map((value) => (
+              {city && !catalog.data?.facets.cities.includes(city) && <option value={city}>{city}</option>}
+              {catalog.data?.facets.cities.map((value) => (
                 <option key={value} value={value}>
-                  {locationLabel(value, data.cityLabels)}
+                  {locationLabel(value, catalog.data.cityLabels)}
                 </option>
               ))}
             </select>
@@ -164,19 +178,19 @@ export default function Companies() {
               value={sort}
               onChange={(event) => change('sort', event.target.value === 'jobs' ? '' : 'name')}
             >
-              <option value="jobs">Most openings</option>
+              <option value="jobs">{activeFilters ? 'Most matching openings' : 'Most openings'}</option>
               <option value="name">Name</option>
             </select>
           </div>
         </div>
       </div>
-      {data && <CatalogFreshness updatedAt={data.updatedAt} stale={data.stale || isError} className="mt-3" />}
-      {isError && data && (
+      {!waitingForSearch && data && <CatalogFreshness updatedAt={data.updatedAt} stale={data.stale || isError} className="mt-3" />}
+      {!waitingForSearch && isError && data && (
         <div
           className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-border bg-warning-bg p-4 text-sm text-warning"
           role="status"
         >
-          Could not refresh companies. Showing the last loaded catalog.
+          Could not refresh companies. Showing the last loaded results.
           <Button variant="outline" onClick={() => refetch()}>
             Retry
           </Button>
@@ -203,11 +217,11 @@ export default function Companies() {
         <>
           <div className="mb-4 mt-6 flex flex-wrap items-center justify-between gap-2">
             <p ref={resultsRef} tabIndex={-1} className="scroll-mt-24 text-sm text-muted" role="status">
-              {companies.length.toLocaleString()} {companies.length === 1 ? 'company' : 'companies'} with open
-              jobs{search.trim() && ` matching “${search.trim()}”`}
+              {companies.length.toLocaleString()} {companies.length === 1 ? 'company' : 'companies'} with{' '}
+              {activeFilters ? 'matching open jobs' : 'open jobs'}{search && ` for “${search}”`}
               {companies.length > PAGE_SIZE && ` · Page ${page} of ${pages}`}
             </p>
-            {(search || category || city) && (
+            {(searchInput || category || city) && (
               <Button variant="ghost" size="sm" onClick={clear}>
                 Clear filters
               </Button>
@@ -216,7 +230,7 @@ export default function Companies() {
           {companies.length === 0 ? (
             <div className="rounded-2xl border border-border bg-surface p-10 text-center">
               <h2 className="font-semibold text-ink">No companies found</h2>
-              <p className="mb-4 mt-2 text-sm text-muted">Try another company name, role or location.</p>
+              <p className="mb-4 mt-2 text-sm text-muted">Try another keyword, role or location.</p>
               <Button variant="outline" onClick={clear}>
                 Clear search and filters
               </Button>
@@ -227,13 +241,14 @@ export default function Companies() {
                 <Link
                   key={company.name}
                   state={{ directoryUrl }}
-                  to={`/company?name=${encodeURIComponent(company.name)}`}
+                  to={`/company?name=${encodeURIComponent(company.name)}${profileFilters ? `&${profileFilters}` : ''}`}
                   className="discovery-card group flex min-w-0 flex-col p-5"
                 >
                   <div className="mb-4 flex items-start justify-between gap-3">
                     <CompanyLogo name={company.name} className="h-12 w-12" />
                     <Badge className="font-medium">
-                      {company.jobCount.toLocaleString()} {company.jobCount === 1 ? 'job' : 'jobs'}
+                      {company.jobCount.toLocaleString()} {activeFilters && 'matching '}
+                      {company.jobCount === 1 ? 'job' : 'jobs'}
                     </Badge>
                   </div>
                   <h2 className="break-words text-lg font-semibold text-ink group-hover:text-primary">
@@ -246,7 +261,7 @@ export default function Companies() {
                         ? company.locations.slice(0, 2).map((value, index) => (
                             <span key={value}>
                               {index > 0 && ' · '}
-                              <bdi>{locationLabel(value, data?.cityLabels)}</bdi>
+                              <bdi>{locationLabel(value, catalog.data?.cityLabels)}</bdi>
                             </span>
                           ))
                         : 'Location not specified'}

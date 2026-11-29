@@ -60,17 +60,17 @@ export default function Jobs() {
         <Button asChild variant="outline" className="hidden gap-2 sm:flex"><Link to={createPageUrl('Companies')}><Building2 className="h-4 w-4" aria-hidden="true" />Companies</Link></Button>
       </div>
     </header>
-    <SearchHeader searchQuery={state.searchQuery} setSearchQuery={state.setSearchQuery} onFilterClick={() => setFilterOpen(true)} totalJobs={jobs.data?.total || 0} visibleJobs={jobs.data?.jobs.length || 0} activeFiltersCount={chips.length} isLoading={jobs.isLoading || catalog.isLoading} isGuest={guest} onExportCsv={exportCsv} isExporting={exporting} sort={state.filters.sort} onSortChange={sort => state.setFilters(previous => ({ ...previous, sort }))} onSignIn={() => auth.login(jobsContinuationUrl())} />
+    <SearchHeader searchQuery={state.searchQuery} setSearchQuery={state.setSearchQuery} query={state.query} onFilterClick={() => setFilterOpen(true)} totalJobs={jobs.data?.total || 0} visibleJobs={jobs.data?.jobs.length || 0} activeFiltersCount={chips.length} isLoading={jobs.isLoading || catalog.isLoading} isGuest={guest} onExportCsv={exportCsv} isExporting={exporting} onSortChange={sort => state.setFilters(previous => ({ ...previous, sort }))} onSignIn={() => auth.login(jobsContinuationUrl())} />
     <div className="mx-auto flex max-w-7xl items-start gap-6 px-4 py-5 sm:px-6 lg:px-8">
-      <FilterSidebar filters={state.filters} setFilters={state.setFilters} cities={cities || []} cityLabels={cityLabels} isOpen={filterOpen} onClose={() => setFilterOpen(false)} isMobile />
-      <FilterSidebar filters={state.filters} setFilters={state.setFilters} cities={cities || []} cityLabels={cityLabels} isOpen onClose={() => {}} isMobile={false} />
+      <FilterSidebar filters={state.filters} setFilters={state.setFilters} cities={cities || []} cityLabels={cityLabels} cityAliases={catalog.data?.cityAliases} isOpen={filterOpen} onClose={() => setFilterOpen(false)} isMobile />
+      <FilterSidebar filters={state.filters} setFilters={state.setFilters} cities={cities || []} cityLabels={cityLabels} cityAliases={catalog.data?.cityAliases} isOpen onClose={() => {}} isMobile={false} />
       <section className="min-w-0 flex-1" aria-label="Matching jobs">
         {(chips.length > 0 || state.filters.search) && <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Selected filters">
-          {state.filters.search && <button type="button" onClick={() => state.setFilters(previous => ({ ...previous, search: '' }))} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-full border border-iris-200 bg-iris-50 px-3 text-xs text-iris-700" aria-label={`Remove search: ${state.filters.search}`}><span>“{state.filters.search}”</span><X className="h-3 w-3" aria-hidden="true" /></button>}
+          {state.filters.search && <button type="button" onClick={() => state.commitSearch('')} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-full border border-iris-200 bg-iris-50 px-3 text-xs text-iris-700" aria-label={`Remove search: ${state.filters.search}`}><span>“{state.filters.search}”</span><X className="h-3 w-3" aria-hidden="true" /></button>}
           {chips.map(chip => <button key={`${chip.label}-${chips.indexOf(chip)}`} type="button" onClick={chip.remove} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1.5 rounded-full border border-iris-200 bg-iris-50 px-3 text-xs capitalize text-iris-700" aria-label={`Remove filter: ${chip.label}`}>{chip.label}<X className="h-3 w-3" aria-hidden="true" /></button>)}
           <Button variant="ghost" size="sm" className="text-xs text-warm-500" onClick={clear} aria-label="Clear all filters">Clear all</Button>
         </div>}
-        <JobResults data={jobs.data} isLoading={jobs.isLoading || catalog.isLoading} isError={jobs.isError} refetch={jobs.refetch} page={state.page} setPage={state.setPage} onClear={clear} />
+        <JobResults data={jobs.data} isLoading={jobs.isLoading || catalog.isLoading} isError={jobs.isError} refetch={jobs.refetch} page={state.page} setPage={state.setPage} keyword={state.filters.search} onKeywordChange={state.commitSearch} />
       </section>
     </div>
   </div>;

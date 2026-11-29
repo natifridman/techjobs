@@ -4,7 +4,7 @@ import JobCard from '@/components/jobs/JobCard';
 import { Button } from '@/components/ui/button';
 
 export default function HomeJobPreview() {
-  const { data, isLoading, isError, refetch } = useJobs({ sort: 'balanced' });
+  const { data, isLoading, isError, refetch } = useJobs();
   const actions = useJobActions();
   if (isLoading)
     return (

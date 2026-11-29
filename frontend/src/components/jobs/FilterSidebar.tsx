@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { EMPTY_FILTERS, WORK_MODELS, EMPLOYMENT_TYPES, SENIORITIES, activeFilterCount, type Filters, type ListFilter } from './filters';
 import { REGION_LABELS, CATEGORY_LABELS } from './jobsData';
-import { locationLabel } from '@/lib/locations';
+import { findLocationMatches, locationLabel } from '@/lib/locations';
 import { citiesInArea, needsLegacyLocationConsent, switchToCitySelection, selectedCities, toggleArea, toggleCity } from './geography';
 
 interface FilterSidebarProps {
@@ -15,12 +15,13 @@ interface FilterSidebarProps {
   setFilters: React.Dispatch<React.SetStateAction<Filters>>;
   cities: string[];
   cityLabels?: Record<string, string>;
+  cityAliases?: Record<string, string[]>;
   isOpen: boolean;
   onClose: () => void;
   isMobile: boolean;
 }
 
-function FilterFields({ filters, setFilters, cities, cityLabels = {} }: Pick<FilterSidebarProps, 'filters' | 'setFilters' | 'cities' | 'cityLabels'>) {
+function FilterFields({ filters, setFilters, cities, cityLabels, cityAliases }: Pick<FilterSidebarProps, 'filters' | 'setFilters' | 'cities' | 'cityLabels' | 'cityAliases'>) {
   const id = useId();
   const [citySearch, setCitySearch] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -46,7 +47,7 @@ function FilterFields({ filters, setFilters, cities, cityLabels = {} }: Pick<Fil
       {values.length > 6 && <button type="button" aria-expanded={!!expanded[key]} aria-controls={`${id}-${key}-options`} onClick={() => setExpanded(previous => ({ ...previous, [key]: !previous[key] }))} className="mt-1 min-h-11 text-sm font-medium text-primary">{expanded[key] ? "Show less" : `Show all ${values.length}`}</button>}
     </details>
   );
-  const matchingCities = cities.filter(city => `${city} ${cityLabels[city] || ''}`.toLowerCase().includes(citySearch.toLowerCase()));
+  const matchingCities = findLocationMatches(citySearch, cities, cityLabels, cityAliases);
   return <>
     {legacyIntersection && <div role="note" className="my-3 rounded-lg border border-border p-3 text-sm leading-6">This old link uses area restrictions that cannot be safely converted to cities. Your current results are unchanged. To edit locations, remove the old area restrictions and switch to city selection. <Button variant="outline" className="mt-2 h-auto w-full whitespace-normal text-left" disabled={!cities.length} onClick={() => setFilters(previous => switchToCitySelection(previous, cities))}>Remove old area restrictions and select cities</Button></div>}
     {group('Job category', 'jobCategories', Object.keys(CATEGORY_LABELS), value => CATEGORY_LABELS[value] || value, true)}
@@ -74,7 +75,7 @@ function FilterFields({ filters, setFilters, cities, cityLabels = {} }: Pick<Fil
   </>;
 }
 
-function MobileFilters({ filters, setFilters, cities, cityLabels, onClose }: FilterSidebarProps) {
+function MobileFilters({ filters, setFilters, cities, cityLabels, cityAliases, onClose }: FilterSidebarProps) {
   const [draft, setDraft] = useState(filters);
   return <Dialog.Portal>
     <Dialog.Overlay className="fixed inset-0 z-[60] bg-slate-950/60" />
@@ -83,10 +84,10 @@ function MobileFilters({ filters, setFilters, cities, cityLabels, onClose }: Fil
         <div><Dialog.Title className="text-lg font-semibold text-warm-900">Filter jobs</Dialog.Title><Dialog.Description className="mt-0.5 text-xs text-warm-500">Choose filters, then show your results.</Dialog.Description></div>
         <Dialog.Close asChild><Button variant="ghost" size="icon" aria-label="Cancel filter changes"><X className="h-5 w-5" /></Button></Dialog.Close>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5"><FilterFields filters={draft} setFilters={setDraft} cities={cities} cityLabels={cityLabels} /></div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5"><FilterFields filters={draft} setFilters={setDraft} cities={cities} cityLabels={cityLabels} cityAliases={cityAliases} /></div>
       <div className="border-t border-warm-200 bg-surface px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="mb-3 flex justify-between"><Button variant="ghost" onClick={() => setDraft({ ...EMPTY_FILTERS, search: filters.search, sort: filters.sort })}>Reset</Button><Dialog.Close asChild><Button variant="ghost">Cancel</Button></Dialog.Close></div>
-        <Button className="w-full bg-action text-action-foreground hover:bg-action-hover" onClick={() => { setFilters(draft); onClose(); }}>Show results{activeFilterCount(draft) ? ` (${activeFilterCount(draft)} ${activeFilterCount(draft) === 1 ? 'filter' : 'filters'})` : ''}</Button>
+        <Button className="w-full bg-action text-action-foreground hover:bg-action-hover" onClick={() => { setFilters(previous => ({ ...draft, search: previous.search, sort: previous.sort })); onClose(); }}>Show results{activeFilterCount(draft) ? ` (${activeFilterCount(draft)} ${activeFilterCount(draft) === 1 ? 'filter' : 'filters'})` : ''}</Button>
       </div>
     </Dialog.Content>
   </Dialog.Portal>;
@@ -97,7 +98,7 @@ export default function FilterSidebar(props: FilterSidebarProps) {
     {props.isOpen && <MobileFilters {...props} />}
   </Dialog.Root>;
   return <aside className="hidden w-[260px] shrink-0 self-start rounded-xl border border-warm-200 bg-surface px-5 lg:block" aria-label="Job filters">
-    <div className="flex items-center justify-between border-b border-warm-100 py-3"><h2 className="font-semibold text-warm-900">Filters</h2><Button variant="ghost" size="sm" className="text-xs text-warm-500" onClick={() => props.setFilters({ ...EMPTY_FILTERS, search: props.filters.search, sort: props.filters.sort })}>Reset</Button></div>
+    <div className="flex items-center justify-between border-b border-warm-100 py-3"><h2 className="font-semibold text-warm-900">Filters</h2><Button variant="ghost" size="sm" className="text-xs text-warm-500" onClick={() => props.setFilters(previous => ({ ...EMPTY_FILTERS, search: previous.search, sort: previous.sort }))}>Reset</Button></div>
     <FilterFields {...props} />
   </aside>;
 }

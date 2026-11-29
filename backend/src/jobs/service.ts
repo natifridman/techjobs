@@ -1,4 +1,5 @@
 import { parseJobsPayload, type JobsPayload } from './domain';
+import { getJobsSearchIndex } from './search';
 
 export const JOBS_CACHE_TTL_MS = 5 * 60 * 1000;
 export const JOBS_RETRY_DELAY_MS = 30 * 1000;
@@ -51,6 +52,7 @@ export function createJobsService(
         inflight = (async () => {
           try {
             const payload = parseJobsPayload(await read());
+            getJobsSearchIndex(payload);
             cached = { payload, loadedAt: now() };
             retryAt = 0;
             return { payload, stale: false };

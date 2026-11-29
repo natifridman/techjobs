@@ -77,6 +77,8 @@ The old `VITE_JOBS_DATA_URL` integration has been removed. Do not retain public 
 | --- | --- | --- |
 | GET | `/api/jobs` | First 10 matching jobs for guests; 20 per page when signed in |
 | GET | `/api/jobs/catalog` | Public counts, facets, and company/city summaries without individual job records |
+| GET | `/api/jobs/suggestions` | Up to six open job titles matching `q` and the selected facets |
+| GET | `/api/jobs/company-matches` | Employer counts, cities and role categories from matching open jobs |
 | GET | `/api/jobs/export` | Signed-in CSV export of all filtered matches |
 | GET | `/auth/me` | Current session status |
 | GET | `/auth/google` | Google sign-in; same-origin return destination |
@@ -86,7 +88,9 @@ The old `VITE_JOBS_DATA_URL` integration has been removed. Do not retain public 
 | PUT/DELETE | `/api/saved-jobs/:id` | Update/remove an account save; requires sign-in |
 | GET | `/api/companies` | Existing company metadata API |
 
-Job queries accept `search`, `company`, `page`, `showClosed`, and `sort=balanced|recent`. Balanced ordering is the default: results rotate through employers before pagination while keeping each employer’s jobs in update order. Recently updated orders all matches by their update date. Neither order prioritizes the language of the title. CSV exports use the selected order. Repeat `category`, `city`, `region`, `workModel`, `employmentType`, and `seniority` for multiple selections. Existing `search`, `category`, and `city` links continue to work. Closed listings are hidden by default.
+Job queries accept `search`, `company`, `page`, `showClosed`, and `sort=relevance|balanced|recent`. A keyword search defaults to Best match. A search such as `hybrid backend TLV` can match the work model, title and city on the same opening. Role phrases and structured fields rank above skills found only in descriptions. The catalog includes English and Hebrew city aliases, and the frontend uses canonical city names in filter URLs.
+
+Browsing without keywords defaults to Employer variety, which rotates through employers while keeping each employer’s jobs in update order. Recently updated orders matches by update date. Pagination and CSV exports use the selected order. Repeat `category`, `city`, `region`, `workModel`, `employmentType`, and `seniority` for multiple selections. Closed listings are hidden by default. For an empty keyword result set, an optional `correction` contains a spelling suggestion that produces matches with the same filters.
 
 The public catalog also includes open-only `categoryCounts` for role discovery; it never includes individual job records. Deploy these additive backend changes before the updated frontend.
 
@@ -129,9 +133,9 @@ A rollback must retain the private feed and server-enforced limits. Do not resto
 
 The homepage combines keyword/location search, live catalog totals, hiring employers, role counts, and three job previews from the same access-aware jobs API. An unavailable catalog does not block keyword search. Company artwork uses the existing private build-time logo pipeline; local builds without its deploy key show letter avatars.
 
-The company directory supports `search`, `category`, `city`, `sort=jobs|name`, and `page` in its URL, with 24 employers per page. Profile links retain the directory destination. Navigating between pages resets scroll and focus; browser Back restores the prior position without interrupting filter edits. The shared header remains mounted while secondary pages load.
+The company directory supports `search`, `category`, `city`, `sort=jobs|name`, and `page` in its URL, with 24 employers per page. Filtered cards count openings that satisfy the whole search, and profile links carry those filters into the company’s job list. Profile links retain the directory destination. Navigating between pages resets scroll and focus; browser Back restores the prior position without interrupting filter edits. The shared header remains mounted while secondary pages load.
 
-Guest saves, notes and application status remain local until sign-in. Pending writes disable only the affected job. Failed note writes retain the draft, account read failures show a retry state, and removing a saved job offers Undo. Undo is bound to its initiating account and cancels queued offline deletions before restoring notes/status.
+Saved-job keyword search runs in the browser over the active shortlist, including saved notes, and combines with the application-status filter. Guest saves, notes and application status remain local until sign-in. Pending writes disable only the affected job. Failed note writes retain the draft, account read failures show a retry state, and removing a saved job offers Undo. Undo is bound to its initiating account and cancels queued offline deletions before restoring notes/status.
 
 The location map uses the canonical OSM tile endpoint with an origin-only image referrer, clustering for nearby locations, and a list-first mobile view. Cluster numbers count locations, while individual markers count job matches; multi-location roles can contribute to several places. A failed tile request offers Retry without removing the location list.
 

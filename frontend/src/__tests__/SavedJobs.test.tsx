@@ -146,3 +146,73 @@ describe('saved-job recovery', () => {
     expect(appliedButton()).toBeEnabled();
   });
 });
+
+describe('saved-job search', () => {
+  it('matches each keyword against one saved job and combines search with application status', async () => {
+    mocks.read.mockReturnValue({
+      data: [
+        { ...job, city: 'Tel Aviv', level: 'senior', category: 'Engineering', job_category: 'data-ai' },
+        { ...second, company: 'Other Company', city: 'Haifa', comments: 'Different note' },
+      ],
+      isLoading: false, isError: false, refetch: vi.fn(),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const search = screen.getByRole('searchbox', { name: 'Search saved jobs' });
+    await user.type(search, '  BACKEND Example aviv senior Engineering data ai keep  ');
+    expect(screen.getByRole('article', { name: 'Backend Engineer at Example' })).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: /Designer/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 matching job');
+
+    await user.click(screen.getByRole('button', { name: 'Not applied (1)' }));
+    expect(screen.getByText('No saved jobs match your search')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('article', { name: /Designer/ })).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: /Backend Engineer/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All (2)' }));
+    await user.type(search, 'backend haifa');
+    expect(screen.getByText('No saved jobs match your search')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Java', 'Java Developer'],
+    ['Go', 'Go Developer'],
+    ['C', 'C Developer'],
+    ['c#', 'C# Developer'],
+    ['C++', 'C++ Developer'],
+    ['.NET', '.NET Developer'],
+    ['NET', 'NET Administrator'],
+  ])('matches %s as a whole search term', async (term, title) => {
+    const titles = [
+      'Java Developer', 'JavaScript Developer', 'Go Developer', 'Golang Developer',
+      'C Developer', 'C# Developer', 'C++ Developer', '.NET Developer', 'NET Administrator',
+    ];
+    const data = titles.map((job_title, index) => ({
+      ...job, id: String(index), job_title, url: `https://example.com/${index}`, company: 'Google',
+    }));
+    mocks.read.mockReturnValue({ data, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    renderPage();
+    await user.type(screen.getByRole('searchbox', { name: 'Search saved jobs' }), term);
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('article', { name: `${title} at Google` })).toBeInTheDocument();
+  });
+
+  it('clears keyword and status filters when the account changes', async () => {
+    mocks.auth.isAuthenticated = true;
+    mocks.auth.user = { id: 'first-account' };
+    const user = userEvent.setup();
+    const { rerender } = renderPage();
+    await user.type(screen.getByRole('searchbox', { name: 'Search saved jobs' }), 'Keep this note');
+    await user.click(screen.getByRole('button', { name: 'Applied (1)' }));
+
+    mocks.auth.user = { id: 'second-account' };
+    mocks.read.mockReturnValue({ data: [{ ...second, comments: undefined }], isLoading: false, isError: false });
+    rerender(<SavedJobs />);
+    expect(screen.getByRole('searchbox', { name: 'Search saved jobs' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'All (1)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('article', { name: /Designer/ })).toBeInTheDocument();
+    expect(screen.queryByText('Keep this note')).not.toBeInTheDocument();
+  });
+});

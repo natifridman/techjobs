@@ -101,6 +101,39 @@ describe('jobs access API', () => {
     }
   });
 
+  it('groups all matching open postings and never combines filters across jobs', async () => {
+    jest.mocked(jobsService.getSnapshot).mockResolvedValue({ payload: payload([
+      ...Array.from({ length: 12 }, (_, index) => job({
+        company: index === 0 ? ' Acme ' : 'Acme', title: 'Backend Engineer',
+        technologies: ['Rust'], url: `https://jobs.example.com/match${index}`,
+      })),
+      job({ company: 'Acme', title: 'Closed Backend Engineer', technologies: ['Rust'], refreshState: 'closed' }),
+      job({ company: 'Separate Keywords', title: 'Backend Engineer' }),
+      job({ company: 'Separate Keywords', title: 'Infrastructure Engineer', technologies: ['Rust'] }),
+      job({ company: 'Separate Facets', title: 'Backend Engineer', technologies: ['Rust'], city: 'Haifa', cities: ['Haifa'] }),
+      job({ company: 'Separate Facets', title: 'Backend Engineer', technologies: ['Rust'], job_category: 'design' }),
+    ]), stale: true });
+
+    const response = await createUnauthenticatedRequest().get('/api/jobs/company-matches')
+      .query({ search: 'Backend Rust', category: 'software', city: 'Tel Aviv', showClosed: true, page: 2 })
+      .expect(200);
+    expect(response.body).toEqual({
+      companies: [{ name: 'Acme', jobCount: 12, locations: ['Tel Aviv'], jobCategories: ['software'] }],
+      updatedAt: '2026-10-25T10:00:00Z', stale: true,
+    });
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    const profile = await createUnauthenticatedRequest().get('/api/jobs')
+      .query({ company: response.body.companies[0].name, search: 'Backend Rust', category: 'software', city: 'Tel Aviv' })
+      .expect(200);
+    expect(profile.body.total).toBe(response.body.companies[0].jobCount);
+  });
+
+  it('rejects duplicate directory search strings before loading jobs', async () => {
+    const response = await createUnauthenticatedRequest().get('/api/jobs/company-matches?search=backend&search=rust').expect(400);
+    expect(response.body.code).toBe('INVALID_QUERY');
+    expect(jobsService.getSnapshot).not.toHaveBeenCalled();
+  });
+
   it('does not return an SPA shell or jobs for unknown API paths', async () => {
     const response = await createUnauthenticatedRequest().get('/api/jobs/unlisted').expect(404);
     expect(response.body).toEqual({ error: 'Not found' });

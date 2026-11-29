@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, Globe, Search } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowLeft, MapPin, Globe } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { CATEGORY_LABELS } from '@/components/jobs/jobsData';
 import JobResults from '@/components/jobs/JobResults';
+import JobSearchInput from '@/components/jobs/JobSearchInput';
 import CompanyLogo from '@/components/CompanyLogo';
 import { useJobs, useJobsCatalog } from '@/hooks/useJobs';
+import { useJobsFilters } from '@/hooks/useJobsFilters';
 import { useAuth } from '@/hooks/useAuth';
 import { createPageUrl } from '@/utils';
 import { locationLabel } from '@/lib/locations';
@@ -24,40 +24,16 @@ function companyWebsiteUrl(value: unknown): string | null {
 }
 
 export default function CompanyProfile() {
-  const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const navigationType = useNavigationType();
   const auth = useAuth();
-  const name = params.get('name')?.trim() || '';
-  const search = params.get('search') || '';
-  const sort = params.get('sort') === 'recent' ? 'recent' : 'balanced';
+  const catalog = useJobsCatalog();
+  const state = useJobsFilters(catalog.data?.facets.cities, auth.isLoading || auth.isAuthenticated, 'name');
+  const name = state.company;
   const directory = location.state?.directoryUrl;
   const directoryUrl =
     typeof directory === 'string' && (directory === '/companies' || directory.startsWith('/companies?'))
       ? directory
       : '/companies';
-  const rawPage = params.get('page') || '1';
-  const parsedPage =
-    /^\d+$/.test(rawPage) && Number.isSafeInteger(Number(rawPage)) && Number(rawPage) > 0
-      ? Number(rawPage)
-      : 1;
-  const page = auth.isLoading || auth.isAuthenticated ? parsedPage : 1;
-  const [input, setInput] = useState({
-    key: location.key,
-    company: name,
-    value: search,
-    pendingSearch: null as string | null,
-  });
-  // Keep whitespace through our own commit; history and company changes reset it.
-  const keepDraft =
-    input.key === location.key ||
-    (navigationType !== 'POP' && input.company === name && input.pendingSearch === search);
-  const searchQuery = keepDraft ? input.value : search;
-  if (input.key !== location.key)
-    setInput({ key: location.key, company: name, value: searchQuery, pendingSearch: null });
-  const setSearchQuery = (value: string) =>
-    setInput({ key: location.key, company: name, value, pendingSearch: null });
-  const catalog = useJobsCatalog();
   const company = catalog.data?.companies.find((item) => item.name === name);
   const metadata = useQuery({
     queryKey: ['company', name],
@@ -68,29 +44,7 @@ export default function CompanyProfile() {
   });
   const websiteUrl = companyWebsiteUrl(metadata.isError ? null : metadata.data?.website_url)
     || companyWebsiteUrl(company?.websiteUrl);
-  const jobs = useJobs({ company: name, search, page, sort }, Boolean(name));
-  const update = (nextSearch: string, nextPage = 1, replace = false) => {
-    const next = new URLSearchParams();
-    next.set('name', name);
-    if (sort === 'recent') next.set('sort', sort);
-    if (nextSearch.trim()) next.set('search', nextSearch.trim());
-    if (nextPage > 1) next.set('page', String(nextPage));
-    setParams(next, { replace, preventScrollReset: true, state: location.state });
-  };
-  useEffect(() => {
-    if (searchQuery.trim() === search.trim()) return;
-    const timer = setTimeout(() => {
-      setInput({ key: location.key, company: name, value: searchQuery, pendingSearch: searchQuery.trim() });
-      update(searchQuery);
-    }, 250);
-    return () => clearTimeout(timer);
-    // update uses only the URL values already listed here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery, search, name, setParams, location.key]);
-  useEffect(() => {
-    if (page !== parsedPage || (params.has('page') && parsedPage === 1)) update(search, page, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, parsedPage, search]);
+  const jobs = useJobs(state.query, Boolean(name));
   const cityLabels = catalog.data?.cityLabels || {};
   if (!name)
     return (
@@ -177,14 +131,14 @@ export default function CompanyProfile() {
             </p>
           </div>
           <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-warm-400" aria-hidden="true" />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+            <JobSearchInput
+              id="company-jobs-search"
+              value={state.searchQuery}
+              onChange={state.setSearchQuery}
               placeholder="Search this company's jobs"
-              aria-label="Search this company's jobs"
-              className="h-11 bg-surface pl-9"
+              label="Search this company's jobs"
+              className="h-11 bg-surface"
+              scope={state.query}
             />
           </div>
         </div>
@@ -227,9 +181,10 @@ export default function CompanyProfile() {
           isLoading={jobs.isLoading}
           isError={jobs.isError}
           refetch={jobs.refetch}
-          page={page}
-          setPage={(next) => update(search, next)}
-          onClear={() => update('')}
+          page={state.page}
+          setPage={state.setPage}
+          keyword={state.filters.search}
+          onKeywordChange={state.commitSearch}
         />
       </section>
     </div>

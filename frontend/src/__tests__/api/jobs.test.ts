@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportJobsCsv, fetchJobs, fetchJobsCatalog, JobsApiError, jobsQueryParams } from '@/api/jobs';
+import { exportJobsCsv, fetchJobs, fetchJobsCatalog, fetchJobSuggestions, jobSuggestionScope, JobsApiError, jobsQueryParams } from '@/api/jobs';
 
 const response = (extra: Record<string, unknown> = {}) => ({
   jobs: [{ company: 'A', title: 'Engineer', url: 'https://example.com/job', job_category: 'software' }],
@@ -17,6 +17,21 @@ describe('jobs API', () => {
     const signal = new AbortController().signal; const data = await fetchJobs({ category: ['software'] }, signal);
     expect(fetchMock).toHaveBeenCalledWith('/api/jobs?category=software', { credentials: 'include', cache: 'no-store', signal });
     expect(data.access).toBe('guest'); expect(data.total).toBe(50); expect(data.jobs[0].technologies).toEqual([]);
+  });
+  it('sends explicit sort choices and leaves automatic ordering to the server', () => {
+    expect(jobsQueryParams({ search: 'Engineer' }).get('sort')).toBeNull();
+    for (const sort of ['relevance', 'balanced', 'recent'] as const) {
+      expect(jobsQueryParams({ search: 'Engineer', sort }).get('sort')).toBe(sort);
+    }
+  });
+  it('sends title suggestions in the active facets without page, sort, or the committed keyword', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ suggestions: [null, { text: 'Engineer', count: 3 }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const scope = jobSuggestionScope({ company: 'A', city: ['Haifa', 'Tel Aviv'], category: ['software'],
+      showClosed: true, search: 'previous', sort: 'recent', page: 3 });
+    const signal = new AbortController().signal;
+    expect(await fetchJobSuggestions(' Eng ', signal, scope)).toEqual([{ text: 'Engineer', count: 3 }]);
+    expect(fetchMock).toHaveBeenCalledWith('/api/jobs/suggestions?company=A&category=software&city=Haifa&city=Tel+Aviv&showClosed=true&q=Eng', { credentials: 'include', cache: 'no-store', signal });
   });
   it('retains the established record URL validation at the API boundary', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => response({ jobs: [{ company: 'A', title: 'Bad URL', job_category: 'software', url: 'javascript:alert(1)' }] }) })));

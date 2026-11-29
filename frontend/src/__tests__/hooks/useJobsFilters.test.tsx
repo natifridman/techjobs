@@ -84,7 +84,18 @@ describe('job sort URL state', () => {
     expect(result.current.query.sort).toBe('recent');
     expect(result.current.page).toBe(1);
     act(() => result.current.navigate(-1));
-    expect(result.current.query.sort).toBe('balanced');
+    expect(result.current.query.sort).toBeUndefined();
     expect(result.current.page).toBe(3);
+  });
+
+  it('preserves an explicit balanced sort and pending keyword when filters change', () => {
+    const { result } = renderFilters('/jobs?company=A&sort=balanced&city=Haifa');
+    act(() => result.current.setSearchQuery(' engineer '));
+    act(() => result.current.setFilters(previous => ({ ...previous, workModels: ['remote'] })));
+    expect(result.current.location.search).toBe('?search=engineer&company=A&sort=balanced&city=Haifa&workModel=remote');
+    act(() => result.current.commitSearch(''));
+    expect(result.current.location.search).toBe('?company=A&sort=balanced&city=Haifa&workModel=remote');
+    act(() => vi.advanceTimersByTime(500));
+    expect(result.current.searchQuery).toBe('');
   });
 });

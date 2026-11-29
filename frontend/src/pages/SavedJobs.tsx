@@ -11,10 +11,12 @@ import {
   MessageSquare,
   Pencil,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePostHog } from 'posthog-js/react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import CompanyLogo from '@/components/CompanyLogo';
@@ -24,6 +26,23 @@ import { useSavedJobs } from '@/hooks/useSavedJobs';
 import { CATEGORY_LABELS } from '@/components/jobs/jobsData';
 
 type Filter = 'all' | 'applied' | 'not-applied';
+// Preserve punctuation in technology names such as C++, C# and .NET.
+const SEARCH_TOKEN = /(?<![\p{L}\p{N}])(?:(?:asp)?\.net|[\p{L}\p{N}]+\.js|[\p{L}\p{N}]+(?:\+\+|#))(?![\p{L}\p{N}])|[\p{L}\p{N}]+/gu;
+
+function searchTerms(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(SEARCH_TOKEN) || [];
+}
+
+function matchesSearch(job: SavedJob, terms: string[]): boolean {
+  if (!terms.length) return true;
+  const fields = new Set([
+    job.job_title, job.company, job.city, job.category, job.job_category,
+    job.job_category && CATEGORY_LABELS[job.job_category], job.level, job.comments,
+  ].flatMap(searchTerms));
+  return terms.every((term) => fields.has(term));
+}
+
 export default function SavedJobs() {
   const auth = useAuth();
   const scope = auth.isAuthenticated && auth.user ? `account:${auth.user.id}` : 'guest';
@@ -46,6 +65,7 @@ function SavedJobsContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
   }, []);
   const saved = useSavedJobs();
   const jobs = saved.data || [];
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [editing, setEditing] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -148,8 +168,9 @@ function SavedJobsContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
     });
   const applied = jobs.filter((job) => job.applied).length;
   const pendingCount = jobs.filter((job) => job.pending).length;
-  const filtered = jobs.filter(
-    (job) => filter === 'all' || (filter === 'applied' ? job.applied : !job.applied),
+  const terms = searchTerms(search);
+  const filtered = jobs.filter((job) =>
+    (filter === 'all' || (filter === 'applied' ? job.applied : !job.applied)) && matchesSearch(job, terms),
   );
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
@@ -211,22 +232,42 @@ function SavedJobsContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
         </div>
       )}
       {jobs.length > 0 && (
-        <div className="my-6 flex flex-wrap gap-2" role="group" aria-label="Filter saved jobs">
-          {[
-            { value: 'all' as const, label: `All (${jobs.length})` },
-            { value: 'applied' as const, label: `Applied (${applied})` },
-            { value: 'not-applied' as const, label: `Not applied (${jobs.length - applied})` },
-          ].map((item) => (
-            <Button
-              key={item.value}
-              size="sm"
-              variant={filter === item.value ? 'default' : 'outline'}
-              aria-pressed={filter === item.value}
-              onClick={() => setFilter(item.value)}
-            >
-              {item.label}
-            </Button>
-          ))}
+        <div className="my-6 space-y-3">
+          <div className="relative max-w-lg">
+            <label htmlFor="saved-jobs-search" className="sr-only">Search saved jobs</label>
+            <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" aria-hidden="true" />
+            <Input
+              id="saved-jobs-search"
+              type="search"
+              autoComplete="off"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search saved jobs and notes"
+              className="ph-no-capture pl-9"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter saved jobs">
+            {[
+              { value: 'all' as const, label: `All (${jobs.length})` },
+              { value: 'applied' as const, label: `Applied (${applied})` },
+              { value: 'not-applied' as const, label: `Not applied (${jobs.length - applied})` },
+            ].map((item) => (
+              <Button
+                key={item.value}
+                size="sm"
+                variant={filter === item.value ? 'default' : 'outline'}
+                aria-pressed={filter === item.value}
+                onClick={() => setFilter(item.value)}
+              >
+                {item.label}
+              </Button>
+            ))}
+          </div>
+          {terms.length > 0 && (
+            <p className="text-sm text-muted" role="status">
+              {filtered.length} matching {filtered.length === 1 ? 'job' : 'jobs'}
+            </p>
+          )}
         </div>
       )}
       {saved.isLoading ? (
@@ -251,18 +292,26 @@ function SavedJobsContent({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <h2 className="mt-4 text-xl font-semibold text-ink">
             {jobs.length === 0
               ? 'Start your next chapter with a shortlist'
-              : filter === 'applied'
-                ? 'No applied jobs yet'
-                : 'You’ve applied to every saved role'}
+              : terms.length > 0
+                ? 'No saved jobs match your search'
+                : filter === 'applied'
+                  ? 'No applied jobs yet'
+                  : 'You’ve applied to every saved role'}
           </h2>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
             {jobs.length === 0
               ? 'Save a role while browsing. Your notes and application status will live here.'
-              : 'Switch filters to see the rest of your shortlist.'}
+              : terms.length > 0
+                ? 'Try a different keyword or application status.'
+                : 'Switch filters to see the rest of your shortlist.'}
           </p>
           {jobs.length === 0 ? (
             <Button asChild className="mt-5">
               <Link to="/jobs">Find roles to save</Link>
+            </Button>
+          ) : terms.length > 0 ? (
+            <Button variant="outline" className="mt-5" onClick={() => setSearch('')}>
+              Clear search
             </Button>
           ) : (
             <Button variant="outline" className="mt-5" onClick={() => setFilter('all')}>

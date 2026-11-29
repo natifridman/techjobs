@@ -11,7 +11,7 @@ import { useJobsCatalog } from '@/hooks/useJobs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import CatalogFreshness from '@/components/CatalogFreshness';
-import { locationLabel } from '@/lib/locations';
+import { findLocationMatches, locationLabel } from '@/lib/locations';
 
 const EMPTY_LABELS: Record<string, string> = {};
 function findCityCoords(city: string): [number, number] | null {
@@ -40,10 +40,12 @@ export default function Map() {
   const [tileAttempt, setTileAttempt] = useState(0);
   const labels = data?.cityLabels || EMPTY_LABELS;
   const cities = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    return (data?.cities || []).filter(
-      (city) => !query || locationLabel(city.city, labels).toLocaleLowerCase().includes(query),
-    );
+    const locations = data?.cities || [];
+    if (!search.trim()) return locations;
+    const matches = new Set(findLocationMatches(
+      search, locations.map(({ city }) => city), labels, data?.cityAliases,
+    ));
+    return locations.filter(({ city }) => matches.has(city));
   }, [data, labels, search]);
   const mappedCities = useMemo(
     () =>
