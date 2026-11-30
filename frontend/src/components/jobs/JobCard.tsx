@@ -181,7 +181,7 @@ export default function JobCard({
             {` (median ₪${job.salaryEstimate.median.toLocaleString('en-US')})`}
           </div>
           <div className="mt-0.5">
-            {job.salaryEstimate.basis === 'role_all_levels' ? 'Typical for this role, all levels. ' : 'Typical for this role and level. '}
+            {job.salaryEstimate.basis === 'role_all_levels' ? `Typical for ${job.salaryEstimate.role}, all levels. ` : `Typical for ${job.salaryEstimate.role}, ${job.salaryEstimate.level}. `}
             {`Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}. Not an employer offer.`}
           </div>
         </div>
@@ -193,7 +193,7 @@ export default function JobCard({
             {`About ₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, gross`}
           </div>
           <div className="mt-0.5">
-            {`Based on the middle of survey ranges for other ${job.salaryEstimate.family ?? ''} roles (role medians span ₪${(job.salaryEstimate.spreadLow ?? 0).toLocaleString('en-US')} to ₪${(job.salaryEstimate.spreadHigh ?? 0).toLocaleString('en-US')}). This job's exact role was not surveyed. Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}.`}
+            {`Based on the middle of survey ranges for other ${job.salaryEstimate.family} roles (role medians span ₪${(job.salaryEstimate.spreadLow ?? 0).toLocaleString('en-US')} to ₪${(job.salaryEstimate.spreadHigh ?? 0).toLocaleString('en-US')}). This job's exact role was not surveyed. Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}.`}
           </div>
         </div>
       )}
