@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as parse5 from 'parse5';
 import { createAuthenticatedRequest, createUnauthenticatedRequest } from '../helpers/testRequest';
 import { jobsService, JobsUnavailable } from '../../jobs/service';
@@ -30,6 +32,20 @@ describe('jobs access API', () => {
     expect(JSON.stringify(response.body)).not.toContain('Private description');
     expect(JSON.stringify(response.body)).not.toContain('https://jobs.example.com/010');
     expect(Object.keys(response.body).sort()).toEqual(['jobs', 'total', 'page', 'pageSize', 'access', 'previewLimit', 'requiresAuth', 'updatedAt', 'stale'].sort());
+  });
+
+  it('keeps the posted salary range in guest responses and never leaks the description excerpt', async () => {
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../../fixtures/salary_enriched_job.json'), 'utf8'));
+    jest.mocked(jobsService.getSnapshot).mockResolvedValue({ payload: payload([job({ ...fixture.source, description: fixture.source.description })]), stale: false });
+    const guest = await createUnauthenticatedRequest().get('/api/jobs').expect(200);
+    expect(guest.body.jobs[0]).toMatchObject({
+      description: null,
+      postedSalary: { min: 35000, max: 45000, currency: 'ILS', period: 'month' },
+      salaryEstimate: { p25: 39000, median: 42000, p75: 46000, source: 'Test survey' },
+    });
+    expect(guest.body.jobs[0].postedSalary).not.toHaveProperty('evidence');
+    expect(JSON.stringify(guest.body)).not.toContain(fixture.privateText);
+    expect(JSON.stringify(guest.body)).not.toContain('Private description for signed-in readers');
   });
 
   it.each(['2', '99999'])('rejects guest page %s before accessing storage', async page => {
