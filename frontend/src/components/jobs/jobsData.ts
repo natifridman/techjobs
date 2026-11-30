@@ -1,5 +1,34 @@
 import { locationLabel } from '@/lib/locations';
 // Renderer-facing fields from the techjob_map 21-field schema (ops/provenance fields stay in the dataset) plus site-specific derived fields.
+export interface SalaryEstimate {
+  basis: 'role_and_level' | 'role_all_levels' | 'family_rough';
+  family?: string;
+  rolesUsed?: number;
+  spreadLow?: number;
+  spreadHigh?: number;
+  role: string;
+  level: string | null;
+  p25: number;
+  median: number;
+  p75: number;
+  p10?: number;
+  p90?: number;
+  currency: 'ILS';
+  period: 'month';
+  gross: boolean;
+  source: string;
+  dataDate: string;
+}
+
+// Range the employer wrote in the job description itself (explicit numbers only).
+export interface PostedSalary {
+  min: number;
+  max: number;
+  currency: string;
+  period: 'year' | 'month' | 'hour' | 'unspecified';
+  evidence: string;
+}
+
 export interface Job {
   company: string;
   title: string;
@@ -24,6 +53,8 @@ export interface Job {
   cityHe: string | null;         // Hebrew display name when known
   job_category: string;          // role category derived from the title
   updated: string | null;        // postedAt || verifiedAt || firstSeenAt
+  salaryEstimate?: SalaryEstimate | null; // survey-based range or rough family range, only when the publisher supplies one
+  postedSalary?: PostedSalary | null;     // range written by the employer in the description
 }
 
 export type JobIdentity = Pick<Job, 'url' | 'title' | 'company'>;
@@ -142,6 +173,44 @@ function cleanString(value: string): string {
   return value.replace(BIDI_CONTROLS, '');
 }
 
+// Survey-based salary range. Anything malformed or out of order becomes null so
+// a bad record renders without a salary block instead of a wrong number.
+function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 1_000_000 ? x : null);
+  const p25 = num(v.p25), median = num(v.median), p75 = num(v.p75);
+  if (p25 === null || median === null || p75 === null || !(p25 <= median && median <= p75)) return null;
+  if (v.basis !== 'role_and_level' && v.basis !== 'role_all_levels' && v.basis !== 'family_rough') return null;
+  if (typeof v.source !== 'string' || v.source === '' || typeof v.dataDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.dataDate)) return null;
+  if (v.currency !== 'ILS' || v.period !== 'month') return null;
+  const out: SalaryEstimate = {
+    basis: v.basis, role: typeof v.role === 'string' ? cleanString(v.role) : '', level: typeof v.level === 'string' ? cleanString(v.level) : null,
+    p25, median, p75, currency: 'ILS', period: 'month', gross: v.gross !== false, source: cleanString(v.source), dataDate: v.dataDate,
+  };
+  if (v.basis === 'family_rough') {
+    const lo = num(v.spreadLow), hi = num(v.spreadHigh);
+    if (lo === null || hi === null || lo > hi) return null;
+    out.spreadLow = lo; out.spreadHigh = hi;
+    if (typeof v.family === 'string') out.family = cleanString(v.family);
+    if (typeof v.rolesUsed === 'number') out.rolesUsed = v.rolesUsed;
+  }
+  const p10 = num(v.p10), p90 = num(v.p90);
+  if (p10 !== null && p90 !== null && p10 <= p25 && p75 <= p90) { out.p10 = p10; out.p90 = p90; }
+  return out;
+}
+
+function cleanPostedSalary(value: unknown): PostedSalary | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 100_000_000 ? x : null);
+  const min = num(v.min), max = num(v.max);
+  if (min === null || max === null || min >= max) return null;
+  if (typeof v.currency !== 'string' || !/^[A-Z]{3}$/.test(v.currency)) return null;
+  const period = v.period === 'year' || v.period === 'month' || v.period === 'hour' ? v.period : 'unspecified';
+  return { min, max, currency: v.currency, period, evidence: typeof v.evidence === 'string' ? cleanString(v.evidence).slice(0, 240) : '' };
+}
+
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string').map(cleanString) : [];
 }
@@ -191,6 +260,10 @@ export function parseJobsPayload(raw: unknown): JobsPayload {
     rec.description = rec.hasDescription && typeof rec.description === 'string'
       ? cleanString(rec.description).trim() || null
       : null;
+    const salaryEstimate = cleanSalaryEstimate(rec.salaryEstimate);
+    if (salaryEstimate) rec.salaryEstimate = salaryEstimate; else delete rec.salaryEstimate;
+    const postedSalary = cleanPostedSalary(rec.postedSalary);
+    if (postedSalary) rec.postedSalary = postedSalary; else delete rec.postedSalary;
     rec.technologies = stringArray(rec.technologies);
     // Dictionary lookups (cityLabels, REGION_LABELS) must never resolve an
     // inherited property, so drop prototype-polluting city/region values.
