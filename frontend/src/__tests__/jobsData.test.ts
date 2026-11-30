@@ -207,4 +207,21 @@ describe('salary estimate boundary', () => {
     expect(parse({ ...good, source: 5 })).toBeNull();
     expect(parse({ ...good, dataDate: '30/11/2026' })).toBeNull();
   });
+  it('rejects impossible dates, blank sources, non-gross figures and missing role or level', () => {
+    expect(parse({ ...good, dataDate: '2026-02-30' })).toBeNull();
+    expect(parse({ ...good, dataDate: '2028-02-29' })).toMatchObject({ dataDate: '2028-02-29' });
+    expect(parse({ ...good, source: '   ' })).toBeNull();
+    expect(parse({ ...good, gross: false })).toBeNull();
+    expect(parse({ ...good, role: undefined })).toBeNull();
+    expect(parse({ ...good, level: null })).toBeNull();
+    expect(parse({ ...good, basis: 'role_all_levels', level: null })).toMatchObject({ level: null });
+  });
+  it('requires the family of a rough estimate and drops posted evidence', () => {
+    const rough = { ...good, basis: 'family_rough', spreadLow: 40000, spreadHigh: 43000, rolesUsed: 3 };
+    expect(parse({ ...rough, family: 'Data' })).toMatchObject({ family: 'Data' });
+    expect(parse(rough)).toBeNull();
+    expect(parse({ ...rough, family: ' ' })).toBeNull();
+    fixture = { schemaVersion: 1, updatedAt: '2026-11-30T00:00:00Z', count: 1, jobs: [{ company: 'A', title: 'E', url: 'https://x/1', job_category: 'software', postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'Private excerpt' } }] };
+    expect(parseFixture().jobs[0].postedSalary).toEqual({ min: 1, max: 2, currency: 'USD', period: 'year' });
+  });
 });
