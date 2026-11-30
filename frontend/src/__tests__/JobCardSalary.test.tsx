@@ -7,12 +7,12 @@ import type { Job } from '@/components/jobs/jobsData';
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }));
 
 const base = {
-  company: 'Acme', title: 'Backend Engineer', location: null, url: 'https://x/1', city: 'Tel Aviv', department: null, description: null,
+  company: 'Acme', title: 'Backend Engineer', location: null, url: 'https://x/1', city: 'Tel Aviv', department: null, description: null, hasDescription: false,
   employmentType: null, workModel: null, seniority: null, technologies: [], postedAt: null, firstSeenAt: null, closedAt: null,
   refreshState: null, region: null, cities: ['Tel Aviv'], regions: [], cityHe: null, job_category: 'software', updated: null,
 } as Job;
 const est = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' } as const;
-const props = { onSave: vi.fn(), isSaved: false, onApply: vi.fn(), isApplied: false, isSaving: false, isUpdating: false };
+const props = { descriptionReaderId: null, onDescriptionSignIn: vi.fn(), onSave: vi.fn(), isSaved: false, onApply: vi.fn(), isApplied: false, isSaving: false, isUpdating: false };
 const view = (job: Job) => render(<MemoryRouter><JobCard job={job} {...props} /></MemoryRouter>);
 
 describe('JobCard salary block', () => {
