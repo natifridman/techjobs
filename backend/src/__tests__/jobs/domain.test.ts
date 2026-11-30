@@ -144,6 +144,29 @@ describe('salary estimate boundary', () => {
   it('keeps a well-formed survey estimate', () => {
     expect(parse(good)).toMatchObject({ p25: 39000, median: 42000, p75: 46000, source: 'Test survey', dataDate: '2026-11-30' });
   });
+  it('rejects impossible calendar dates and accepts a real leap day', () => {
+    expect(parse({ ...good, dataDate: '2026-02-30' })).toBeNull();
+    expect(parse({ ...good, dataDate: '2026-13-01' })).toBeNull();
+    expect(parse({ ...good, dataDate: '2026-04-31' })).toBeNull();
+    expect(parse({ ...good, dataDate: '2027-02-29' })).toBeNull();
+    expect(parse({ ...good, dataDate: '2028-02-29' })).toMatchObject({ dataDate: '2028-02-29' });
+  });
+  it('rejects a source that is blank after trimming', () => {
+    expect(parse({ ...good, source: '   ' })).toBeNull();
+    expect(parse({ ...good, source: '  Test survey ' })).toMatchObject({ source: 'Test survey' });
+  });
+  it('rejects explicitly non-gross figures and keeps the omitted default', () => {
+    expect(parse({ ...good, gross: false })).toBeNull();
+    const { gross: _omit, ...withoutGross } = good;
+    expect(parse(withoutGross)).toMatchObject({ gross: true });
+  });
+  it('requires the role and level an exact estimate claims', () => {
+    expect(parse({ ...good, role: undefined })).toBeNull();
+    expect(parse({ ...good, role: '  ' })).toBeNull();
+    expect(parse({ ...good, level: null })).toBeNull();
+    expect(parse({ ...good, basis: 'role_all_levels', level: null })).toMatchObject({ basis: 'role_all_levels', level: null });
+    expect(parse({ ...good, basis: 'role_all_levels', role: '' , level: null })).toBeNull();
+  });
   it('drops malformed, unordered or undated estimates', () => {
     expect(parse(undefined)).toBeNull();
     expect(parse('x')).toBeNull();
@@ -167,8 +190,16 @@ describe('posted salary and rough tier boundary', () => {
     expect(parse({ salaryEstimate: rough }).salaryEstimate).toMatchObject({ basis: 'family_rough', spreadLow: 40000, spreadHigh: 43000 });
     expect(parse({ salaryEstimate: { ...rough, spreadLow: undefined } }).salaryEstimate).toBeUndefined();
   });
+  it('requires the comparison family for a rough estimate', () => {
+    expect(parse({ salaryEstimate: { ...rough, family: undefined } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, family: '  ' } }).salaryEstimate).toBeUndefined();
+  });
+  it('never keeps description evidence on a posted range', () => {
+    const kept = parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'Private excerpt' } }).postedSalary;
+    expect(kept).toEqual({ min: 1, max: 2, currency: 'USD', period: 'year' });
+  });
   it('keeps a posted range and drops bad ones', () => {
-    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'e' } }).postedSalary).toMatchObject({ min: 1, max: 2 });
+    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year' } }).postedSalary).toMatchObject({ min: 1, max: 2 });
     expect(parse({ postedSalary: { min: 5, max: 2, currency: 'USD' } }).postedSalary).toBeUndefined();
     expect(parse({ postedSalary: { min: 1, max: 2, currency: 'dollars' } }).postedSalary).toBeUndefined();
     expect(parse({ postedSalary: 'x' }).postedSalary).toBeUndefined();
