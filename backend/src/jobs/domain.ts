@@ -24,7 +24,7 @@ export interface PostedSalary {
   min: number;
   max: number;
   currency: string;
-  period: 'year' | 'month' | 'hour' | 'unspecified';
+  period: 'year' | 'month' | 'week' | 'day' | 'hour' | 'unspecified';
 }
 
 export interface Job {
@@ -187,7 +187,7 @@ function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
   if (typeof v.source !== 'string' || cleanString(v.source).trim() === '' || !isCalendarDate(v.dataDate)) return null;
   if (v.currency !== 'ILS' || v.period !== 'month') return null;
   // Amounts are gross base pay per month; an explicitly non-gross figure is not comparable, so drop it.
-  if (v.gross === false) return null;
+  if (v.gross !== undefined && v.gross !== true) return null;
   const role = typeof v.role === 'string' ? cleanString(v.role).trim() : '';
   const level = typeof v.level === 'string' ? cleanString(v.level).trim() : '';
   if (v.basis === 'role_and_level' && (role === '' || level === '')) return null;
@@ -203,21 +203,30 @@ function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
     if (lo === null || hi === null || lo > hi) return null;
     out.spreadLow = lo; out.spreadHigh = hi;
     out.family = family;
-    if (typeof v.rolesUsed === 'number') out.rolesUsed = v.rolesUsed;
+    if (v.rolesUsed !== undefined) {
+      if (typeof v.rolesUsed !== 'number' || !Number.isInteger(v.rolesUsed) || v.rolesUsed < 1) return null;
+      out.rolesUsed = v.rolesUsed;
+    }
   }
   const p10 = num(v.p10), p90 = num(v.p90);
   if (p10 !== null && p90 !== null && p10 <= p25 && p75 <= p90) { out.p10 = p10; out.p90 = p90; }
   return out;
 }
 
+// Currencies the card can state; placeholders such as 'TBD' or unknown codes are dropped.
+const POSTED_CURRENCIES = new Set(['ILS', 'USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'JPY', 'KRW', 'INR', 'SGD', 'BRL']);
+const POSTED_PERIODS = new Set(['year', 'month', 'week', 'day', 'hour']);
+
 function cleanPostedSalary(value: unknown): PostedSalary | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
-  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 100_000_000 ? x : null);
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x <= Number.MAX_SAFE_INTEGER ? x : null);
   const min = num(v.min), max = num(v.max);
   if (min === null || max === null || min >= max) return null;
-  if (typeof v.currency !== 'string' || !/^[A-Z]{3}$/.test(v.currency)) return null;
-  const period = v.period === 'year' || v.period === 'month' || v.period === 'hour' ? v.period : 'unspecified';
+  if (typeof v.currency !== 'string' || !POSTED_CURRENCIES.has(v.currency)) return null;
+  // An omitted or 'unspecified' period is unknown; any other explicit unit must be one the card can state.
+  if (v.period !== undefined && v.period !== null && v.period !== 'unspecified' && (typeof v.period !== 'string' || !POSTED_PERIODS.has(v.period))) return null;
+  const period = (typeof v.period === 'string' && POSTED_PERIODS.has(v.period) ? v.period : 'unspecified') as PostedSalary['period'];
   return { min, max, currency: v.currency, period };
 }
 
