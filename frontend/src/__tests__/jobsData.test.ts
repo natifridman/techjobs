@@ -193,3 +193,18 @@ describe('adversarial payload hardening', () => {
     expect(payload.jobs[1].title).toHaveLength(200_000);
   });
 });
+
+describe('salary estimate boundary', () => {
+  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' };
+  const parse = (salaryEstimate: unknown) => {
+    fixture = { schemaVersion: 1, updatedAt: '2026-11-30T00:00:00Z', count: 1, jobs: [{ company: 'A', title: 'E', url: 'https://x/1', job_category: 'software', salaryEstimate }] };
+    return parseFixture().jobs[0].salaryEstimate ?? null;
+  };
+  it('keeps a well-formed estimate and drops bad ones', () => {
+    expect(parse(good)).toMatchObject({ median: 42000, dataDate: '2026-11-30' });
+    expect(parse(undefined)).toBeNull();
+    expect(parse({ ...good, p75: 100 })).toBeNull();
+    expect(parse({ ...good, source: 5 })).toBeNull();
+    expect(parse({ ...good, dataDate: '30/11/2026' })).toBeNull();
+  });
+});
