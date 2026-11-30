@@ -1,8 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import JobCard from '@/components/jobs/JobCard';
-import type { Job } from '@/components/jobs/jobsData';
+import { parseJobsPayload, type Job } from '@/components/jobs/jobsData';
 
 vi.mock('posthog-js/react', () => ({ usePostHog: () => ({ capture: vi.fn() }) }));
 
@@ -22,12 +24,12 @@ describe('JobCard salary block', () => {
     expect(box.textContent).toContain('Estimated salary range (survey-based)');
     expect(box.textContent).toContain('₪39,000 to ₪46,000 per month, gross');
     expect(box.textContent).toContain('median ₪42,000');
-    expect(box.textContent).toContain('this role and level');
+    expect(box.textContent).toContain('Typical for Software - Backend, Senior.');
     expect(box.textContent).toContain('Source: Test survey, data as of 2026-11-30');
   });
   it('says all levels for a role-wide band', () => {
     view({ ...base, salaryEstimate: { ...est, basis: 'role_all_levels', level: null } });
-    expect(screen.getByTestId('salary-estimate').textContent).toContain('all levels');
+    expect(screen.getByTestId('salary-estimate').textContent).toContain('Typical for Software - Backend, all levels.');
   });
   it('renders nothing without an estimate', () => {
     view(base);
@@ -41,14 +43,22 @@ describe('JobCard salary block', () => {
     expect(screen.queryByTestId('salary-estimate')).toBeNull();
   });
   it('shows an employer-posted range separately, with its currency and period', () => {
-    view({ ...base, postedSalary: { min: 190000, max: 240000, currency: 'USD', period: 'year', evidence: 'x' } });
+    view({ ...base, postedSalary: { min: 190000, max: 240000, currency: 'USD', period: 'year' } });
     const box = screen.getByTestId('posted-salary');
     expect(box.textContent).toContain('Salary posted by the employer');
     expect(box.textContent).toContain('$190,000 to $240,000 per year');
     expect(screen.queryByTestId('salary-estimate')).toBeNull();
   });
   it('hides the period when the description does not state one', () => {
-    view({ ...base, postedSalary: { min: 110000, max: 140000, currency: 'USD', period: 'unspecified', evidence: '' } });
+    view({ ...base, postedSalary: { min: 110000, max: 140000, currency: 'USD', period: 'unspecified' } });
     expect(screen.getByTestId('posted-salary').textContent).not.toContain('per ');
+  });
+  it('renders the shared fixture job with its amounts, role and level, and without the description excerpt', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../fixtures/salary_enriched_job.json'), 'utf8'));
+    const parsed = parseJobsPayload({ schemaVersion: 1, updatedAt: '2026-11-30T00:00:00Z', count: 1, jobs: [{ ...fixture.source, description: null, job_category: 'software' }] });
+    view(parsed.jobs[0]);
+    expect(screen.getByTestId('posted-salary').textContent).toContain('₪35,000 to ₪45,000 per month');
+    expect(screen.getByTestId('salary-estimate').textContent).toContain('Typical for Software - Backend, Senior.');
+    expect(document.body.textContent).not.toContain(fixture.privateText);
   });
 });
