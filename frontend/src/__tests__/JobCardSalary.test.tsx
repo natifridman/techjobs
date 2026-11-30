@@ -49,6 +49,10 @@ describe('JobCard salary block', () => {
     expect(box.textContent).toContain('$190,000 to $240,000 per year');
     expect(screen.queryByTestId('salary-estimate')).toBeNull();
   });
+  it('keeps an explicit daily period on the card', () => {
+    view({ ...base, postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'day' } });
+    expect(screen.getByTestId('posted-salary').textContent).toContain('per day');
+  });
   it('hides the period when the description does not state one', () => {
     view({ ...base, postedSalary: { min: 110000, max: 140000, currency: 'USD', period: 'unspecified' } });
     expect(screen.getByTestId('posted-salary').textContent).not.toContain('per ');
