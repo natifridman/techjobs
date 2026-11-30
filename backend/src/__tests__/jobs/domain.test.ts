@@ -205,3 +205,33 @@ describe('posted salary and rough tier boundary', () => {
     expect(parse({ postedSalary: 'x' }).postedSalary).toBeUndefined();
   });
 });
+
+
+// Cases from the second review. The same table runs against the frontend parser in jobsData.test.ts.
+describe('salary boundary: second review cases', () => {
+  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' };
+  const rough = { ...good, basis: 'family_rough', family: 'Data', rolesUsed: 3, spreadLow: 40000, spreadHigh: 43000 };
+  const parse = (extra: Record<string, unknown>) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), ...extra }] }).jobs[0];
+  it('accepts only an omitted gross flag or literal true', () => {
+    for (const bad of ['false', 0, null, 'true', 1]) expect(parse({ salaryEstimate: { ...good, gross: bad } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: good }).salaryEstimate).toMatchObject({ gross: true });
+  });
+  it('requires a positive integer comparison count when supplied', () => {
+    for (const bad of [0, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, rolesUsed: 3 } }).salaryEstimate).toMatchObject({ rolesUsed: 3 });
+  });
+  it('keeps a large annual range in a high-denomination currency', () => {
+    expect(parse({ postedSalary: { min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' } }).postedSalary).toEqual({ min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' });
+    expect(parse({ postedSalary: { min: 1, max: Infinity, currency: 'USD', period: 'year' } }).postedSalary).toBeUndefined();
+  });
+  it('drops placeholder or unknown currencies', () => {
+    for (const bad of ['TBD', 'XXX', 'usd', 5]) expect(parse({ postedSalary: { min: 800, max: 950, currency: bad, period: 'hour' } }).postedSalary).toBeUndefined();
+  });
+  it('keeps an explicit pay period and drops an uninterpretable one', () => {
+    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'day' } }).postedSalary).toMatchObject({ period: 'day' });
+    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'week' } }).postedSalary).toMatchObject({ period: 'week' });
+    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS' } }).postedSalary).toMatchObject({ period: 'unspecified' });
+    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'fortnight' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 7 } }).postedSalary).toBeUndefined();
+  });
+});
