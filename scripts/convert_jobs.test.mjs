@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { deriveJobCategory, deriveRegions, isForeignOnlyListing, normalizeCity } from './convert_jobs.mjs';
 
 // Regression: Strauss screenshot cases - Hebrew titles must never default to software.
@@ -308,6 +309,46 @@ test('cities array entries are normalized, deduped, and junk discarded', async (
     execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
     const payload = JSON.parse(fs.readFileSync(output, 'utf8'));
     assert.deepEqual(payload.jobs[0].cities, ['Tel Aviv', 'Haifa']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// Shared fixture: one enriched job followed through conversion (see also publish_jobs.test.mjs,
+// backend jobs route test and frontend JobCardSalary test).
+test('conversion keeps both salary fields and drops the description excerpt from the posted range', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const fixture = JSON.parse(fs.readFileSync('fixtures/salary_enriched_job.json', 'utf8'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-salary-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    fs.writeFileSync(input, JSON.stringify([fixture.source]));
+    execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
+    const text = fs.readFileSync(output, 'utf8');
+    const job = JSON.parse(text).jobs[0];
+    assert.deepEqual(job.salaryEstimate, fixture.source.salaryEstimate);
+    assert.deepEqual(job.postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month' });
+    assert.equal('evidence' in job.postedSalary, false);
+    assert.equal(JSON.stringify(job.postedSalary).includes(fixture.privateText), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('rows without salary data convert exactly as before', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-nosalary-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    fs.writeFileSync(input, JSON.stringify([{ company: 'A', title: 'Engineer', url: 'https://x/1', city: 'Tel Aviv', salaryEstimate: 'x', postedSalary: [1] }]));
+    execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
+    const job = JSON.parse(fs.readFileSync(output, 'utf8')).jobs[0];
+    assert.equal('salaryEstimate' in job, false);
+    assert.equal('postedSalary' in job, false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
