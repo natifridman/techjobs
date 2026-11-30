@@ -137,3 +137,40 @@ describe('CSV serialization', () => {
     expect(csvFileName(new Date('2026-06-01T22:30:00Z'))).toBe('techjobs-2026-06-02.csv');
   });
 });
+
+describe('salary estimate boundary', () => {
+  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' };
+  const parse = (salaryEstimate: unknown) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), salaryEstimate }] }).jobs[0].salaryEstimate ?? null;
+  it('keeps a well-formed survey estimate', () => {
+    expect(parse(good)).toMatchObject({ p25: 39000, median: 42000, p75: 46000, source: 'Test survey', dataDate: '2026-11-30' });
+  });
+  it('drops malformed, unordered or undated estimates', () => {
+    expect(parse(undefined)).toBeNull();
+    expect(parse('x')).toBeNull();
+    expect(parse({ ...good, p25: 50000 })).toBeNull();
+    expect(parse({ ...good, p25: '39000' })).toBeNull();
+    expect(parse({ ...good, dataDate: 'yesterday' })).toBeNull();
+    expect(parse({ ...good, source: '' })).toBeNull();
+    expect(parse({ ...good, basis: 'guess' })).toBeNull();
+    expect(parse({ ...good, currency: 'USD' })).toBeNull();
+  });
+  it('keeps p10/p90 only when they bracket the range', () => {
+    expect(parse({ ...good, p10: 34000, p90: 51000 })).toMatchObject({ p10: 34000, p90: 51000 });
+    expect(parse({ ...good, p10: 40000, p90: 51000 })).not.toHaveProperty('p10');
+  });
+});
+
+describe('posted salary and rough tier boundary', () => {
+  const rough = { basis: 'family_rough', family: 'Data', rolesUsed: 3, p25: 31000, median: 40000, p75: 48000, spreadLow: 40000, spreadHigh: 43000, currency: 'ILS', period: 'month', gross: true, source: 'S', dataDate: '2026-11-30' };
+  const parse = (extra: Record<string, unknown>) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), ...extra }] }).jobs[0];
+  it('keeps a rough estimate only with a valid spread', () => {
+    expect(parse({ salaryEstimate: rough }).salaryEstimate).toMatchObject({ basis: 'family_rough', spreadLow: 40000, spreadHigh: 43000 });
+    expect(parse({ salaryEstimate: { ...rough, spreadLow: undefined } }).salaryEstimate).toBeUndefined();
+  });
+  it('keeps a posted range and drops bad ones', () => {
+    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'e' } }).postedSalary).toMatchObject({ min: 1, max: 2 });
+    expect(parse({ postedSalary: { min: 5, max: 2, currency: 'USD' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'dollars' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: 'x' }).postedSalary).toBeUndefined();
+  });
+});
