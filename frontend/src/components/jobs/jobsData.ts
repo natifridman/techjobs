@@ -26,7 +26,6 @@ export interface PostedSalary {
   max: number;
   currency: string;
   period: 'year' | 'month' | 'hour' | 'unspecified';
-  evidence: string;
 }
 
 export interface Job {
@@ -173,6 +172,18 @@ function cleanString(value: string): string {
   return value.replace(BIDI_CONTROLS, '');
 }
 
+// Real calendar date (YYYY-MM-DD): month lengths and leap years are checked without native Date parsing.
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return d <= days;
+}
+
 // Survey-based salary range. Anything malformed or out of order becomes null so
 // a bad record renders without a salary block instead of a wrong number.
 function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
@@ -182,17 +193,25 @@ function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
   const p25 = num(v.p25), median = num(v.median), p75 = num(v.p75);
   if (p25 === null || median === null || p75 === null || !(p25 <= median && median <= p75)) return null;
   if (v.basis !== 'role_and_level' && v.basis !== 'role_all_levels' && v.basis !== 'family_rough') return null;
-  if (typeof v.source !== 'string' || v.source === '' || typeof v.dataDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.dataDate)) return null;
+  if (typeof v.source !== 'string' || cleanString(v.source).trim() === '' || !isCalendarDate(v.dataDate)) return null;
   if (v.currency !== 'ILS' || v.period !== 'month') return null;
+  // Amounts are gross base pay per month; an explicitly non-gross figure is not comparable, so drop it.
+  if (v.gross === false) return null;
+  const role = typeof v.role === 'string' ? cleanString(v.role).trim() : '';
+  const level = typeof v.level === 'string' ? cleanString(v.level).trim() : '';
+  if (v.basis === 'role_and_level' && (role === '' || level === '')) return null;
+  if (v.basis === 'role_all_levels' && role === '') return null;
+  const family = typeof v.family === 'string' ? cleanString(v.family).trim() : '';
+  if (v.basis === 'family_rough' && family === '') return null;
   const out: SalaryEstimate = {
-    basis: v.basis, role: typeof v.role === 'string' ? cleanString(v.role) : '', level: typeof v.level === 'string' ? cleanString(v.level) : null,
-    p25, median, p75, currency: 'ILS', period: 'month', gross: v.gross !== false, source: cleanString(v.source), dataDate: v.dataDate,
+    basis: v.basis, role, level: level === '' ? null : level,
+    p25, median, p75, currency: 'ILS', period: 'month', gross: true, source: cleanString(v.source).trim(), dataDate: v.dataDate as string,
   };
   if (v.basis === 'family_rough') {
     const lo = num(v.spreadLow), hi = num(v.spreadHigh);
     if (lo === null || hi === null || lo > hi) return null;
     out.spreadLow = lo; out.spreadHigh = hi;
-    if (typeof v.family === 'string') out.family = cleanString(v.family);
+    out.family = family;
     if (typeof v.rolesUsed === 'number') out.rolesUsed = v.rolesUsed;
   }
   const p10 = num(v.p10), p90 = num(v.p90);
@@ -208,7 +227,7 @@ function cleanPostedSalary(value: unknown): PostedSalary | null {
   if (min === null || max === null || min >= max) return null;
   if (typeof v.currency !== 'string' || !/^[A-Z]{3}$/.test(v.currency)) return null;
   const period = v.period === 'year' || v.period === 'month' || v.period === 'hour' ? v.period : 'unspecified';
-  return { min, max, currency: v.currency, period, evidence: typeof v.evidence === 'string' ? cleanString(v.evidence).slice(0, 240) : '' };
+  return { min, max, currency: v.currency, period };
 }
 
 function stringArray(value: unknown): string[] {
