@@ -38,6 +38,19 @@ test('publisher reuses normalization and projects only the public Job contract',
   assert.equal(result.extra, undefined);
 });
 
+test('shared salary fixture survives conversion and publish validation without the description excerpt', async () => {
+  const fixture = JSON.parse(await fs.readFile(path.join(projectRoot, 'fixtures/salary_enriched_job.json'), 'utf8'));
+  const inFile = path.join(temp, 'salary-in.json');
+  const outFile = path.join(temp, 'salary-out.json');
+  await fs.writeFile(inFile, JSON.stringify([fixture.source]));
+  execFileSync(process.execPath, ['scripts/convert_jobs.mjs', inFile, outFile], { cwd: projectRoot, stdio: 'pipe' });
+  const published = validatePublishingPayload(JSON.parse(await fs.readFile(outFile, 'utf8')));
+  assert.equal(published.jobs.length, 1);
+  assert.deepEqual(published.jobs[0].salaryEstimate, fixture.source.salaryEstimate);
+  assert.deepEqual(published.jobs[0].postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month' });
+  assert.equal(JSON.stringify({ e: published.jobs[0].salaryEstimate, p: published.jobs[0].postedSalary }).includes(fixture.privateText), false);
+});
+
 test('publisher rejects version/count/record errors before making network requests', async () => {
   const bad = [
     { ...source(), schemaVersion: 2 }, { ...source(), schemaVersion: undefined }, { ...source(), count: 99 },
