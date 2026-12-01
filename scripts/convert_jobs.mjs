@@ -224,6 +224,9 @@ const israeliRows = sourceRows.filter(j => !isForeignOnlyListing(j));
 const foreignOnly = sourceRows.length - israeliRows.length;
 if (foreignOnly > 0) console.warn(`convert_jobs: dropped ${foreignOnly} explicitly foreign-only row(s)`);
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Salary fields supplied in a shape the contract cannot carry (array, string, number) are dropped here, so count them.
+const rejectedSalaryShapes = { salaryEstimate: 0, postedSalary: 0 };
+const noteRejectedShape = (name, v) => { if (v !== undefined && v !== null && !isPlainObject(v)) rejectedSalaryShapes[name] += 1; };
 const publicPostedSalary = ({ min, max, currency, period }) => ({ min, max, currency, period });
 const jobs = israeliRows.map(j => {
   const { city, cityHe } = normalizeCity(
@@ -279,10 +282,14 @@ const jobs = israeliRows.map(j => {
     // Optional salary fields from the publisher. Carried only when present; the
     // renderer's parser validates them. The posted range keeps its numbers but
     // never the description excerpt (evidence), which belongs to gated content.
-    ...(isPlainObject(j.salaryEstimate) ? { salaryEstimate: j.salaryEstimate } : {}),
-    ...(isPlainObject(j.postedSalary) ? { postedSalary: publicPostedSalary(j.postedSalary) } : {}),
+    ...(noteRejectedShape('salaryEstimate', j.salaryEstimate), isPlainObject(j.salaryEstimate) ? { salaryEstimate: j.salaryEstimate } : {}),
+    ...(noteRejectedShape('postedSalary', j.postedSalary), isPlainObject(j.postedSalary) ? { postedSalary: publicPostedSalary(j.postedSalary) } : {}),
   };
 });
+
+for (const [name, n] of Object.entries(rejectedSalaryShapes)) {
+  if (n > 0) console.warn(`convert_jobs: dropped ${n} ${name} value(s) that were not objects`);
+}
 
 const payload = {
   // Versioned data contract with the frontend (jobsData.ts validates it).
