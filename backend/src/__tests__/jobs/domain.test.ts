@@ -223,6 +223,21 @@ describe('salary boundary: second review cases', () => {
     // 22:30 UTC on 10-20 is already 12-01 in Israel (UTC+2).
     expect(at('2026-10-20T22:30:00Z', '2026-10-21')).toMatchObject({ dataDate: '2026-10-21' });
   });
+  it('requires the aggregate median to lie inside the comparison spread', () => {
+    expect(parse({ salaryEstimate: { ...rough, median: 42000, spreadLow: 15000, spreadHigh: 19000 } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, median: 42000, spreadLow: 43000, spreadHigh: 48000 } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, median: 40000, spreadLow: 40000, spreadHigh: 43000 } }).salaryEstimate).toMatchObject({ spreadLow: 40000 });
+    expect(parse({ salaryEstimate: { ...rough, median: 43000, spreadLow: 40000, spreadHigh: 43000 } }).salaryEstimate).toMatchObject({ spreadHigh: 43000 });
+  });
+  it('compares the survey date with the feed date without relying on the locale date format', () => {
+    const original = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!;
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get: () => () => '10/21/2026' });
+    try {
+      expect(parseJobsPayload({ ...payload(), updatedAt: '2026-10-20T10:00:00Z', jobs: [{ ...job(), salaryEstimate: { ...good, dataDate: '2026-10-20' } }] }).jobs[0].salaryEstimate).toMatchObject({ dataDate: '2026-10-20' });
+    } finally {
+      Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', original);
+    }
+  });
   it('requires a positive integer comparison count when supplied', () => {
     for (const bad of [undefined, 0, 1, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 2 } }).salaryEstimate).toMatchObject({ rolesUsed: 2 });
