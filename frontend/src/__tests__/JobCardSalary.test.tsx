@@ -22,7 +22,7 @@ describe('JobCard salary block', () => {
     view({ ...base, salaryEstimate: est });
     const box = screen.getByTestId('salary-estimate');
     expect(box.textContent).toContain('Estimated salary range (survey-based)');
-    expect(box.textContent).toContain('₪39,000 to ₪46,000 per month, gross');
+    expect(box.textContent).toContain('₪39,000 to ₪46,000 per month, gross base pay (before bonus and equity)');
     expect(box.textContent).toContain('median ₪42,000');
     expect(box.textContent).toContain('Typical for Software - Backend, Senior.');
     expect(box.textContent).toContain('Source: Test survey, data as of 2026-11-30');
