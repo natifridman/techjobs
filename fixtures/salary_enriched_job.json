@@ -13,7 +13,7 @@
     "salaryEstimate": {
       "basis": "role_and_level", "role": "Software - Backend", "level": "Senior",
       "p25": 39000, "median": 42000, "p75": 46000, "currency": "ILS", "period": "month", "gross": true,
-      "source": "Test survey", "dataDate": "2026-11-30"
+      "source": "Test survey", "dataDate": "2026-10-20"
     },
     "postedSalary": {
       "min": 35000, "max": 45000, "currency": "ILS", "period": "month",
