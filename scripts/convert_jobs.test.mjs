@@ -353,3 +353,22 @@ test('rows without salary data convert exactly as before', async () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('conversion reports salary values dropped for having the wrong shape', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-shape-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    const row = (n, extra) => ({ company: 'A', title: 'Engineer ' + n, url: 'https://x/' + n, city: 'Tel Aviv', ...extra });
+    fs.writeFileSync(input, JSON.stringify([row(1, { salaryEstimate: 'x', postedSalary: [1] }), row(2, { salaryEstimate: 5 }), row(3, {}), row(4, { salaryEstimate: null })]));
+    const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    assert.match(r.stderr, /dropped 2 salaryEstimate value\(s\) that were not objects/);
+    assert.match(r.stderr, /dropped 1 postedSalary value\(s\) that were not objects/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
