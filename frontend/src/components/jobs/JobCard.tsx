@@ -177,7 +177,7 @@ export default function JobCard({
         <div className="mb-3 rounded-md bg-page px-3 py-2 text-xs text-muted" data-testid="salary-estimate">
           <div className="font-medium text-ink">Estimated salary range (survey-based)</div>
           <div className="mt-0.5">
-            {`₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, gross base pay (before bonus and equity)`}
+            {`₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, full-time gross base pay (before bonus and equity)`}
             {` (median ₪${job.salaryEstimate.median.toLocaleString('en-US')})`}
           </div>
           <div className="mt-0.5">
@@ -190,7 +190,7 @@ export default function JobCard({
         <div className="mb-3 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted" data-testid="salary-rough">
           <div className="font-medium text-ink">Rough estimate, low confidence</div>
           <div className="mt-0.5">
-            {`About ₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, gross base pay (before bonus and equity)`}
+            {`About ₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, full-time gross base pay (before bonus and equity)`}
           </div>
           <div className="mt-0.5">
             {`Based on the middle of survey ranges for other ${job.salaryEstimate.family} roles (role medians span ₪${(job.salaryEstimate.spreadLow ?? 0).toLocaleString('en-US')} to ₪${(job.salaryEstimate.spreadHigh ?? 0).toLocaleString('en-US')}). This job's exact role was not surveyed. Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}.`}
