@@ -139,17 +139,17 @@ describe('CSV serialization', () => {
 });
 
 describe('salary estimate boundary', () => {
-  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' };
+  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-10-20' };
   const parse = (salaryEstimate: unknown) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), salaryEstimate }] }).jobs[0].salaryEstimate ?? null;
   it('keeps a well-formed survey estimate', () => {
-    expect(parse(good)).toMatchObject({ p25: 39000, median: 42000, p75: 46000, source: 'Test survey', dataDate: '2026-11-30' });
+    expect(parse(good)).toMatchObject({ p25: 39000, median: 42000, p75: 46000, source: 'Test survey', dataDate: '2026-10-20' });
   });
   it('rejects impossible calendar dates and accepts a real leap day', () => {
     expect(parse({ ...good, dataDate: '2026-02-30' })).toBeNull();
     expect(parse({ ...good, dataDate: '2026-13-01' })).toBeNull();
     expect(parse({ ...good, dataDate: '2026-04-31' })).toBeNull();
     expect(parse({ ...good, dataDate: '2027-02-29' })).toBeNull();
-    expect(parse({ ...good, dataDate: '2028-02-29' })).toMatchObject({ dataDate: '2028-02-29' });
+    expect(parse({ ...good, dataDate: '2024-02-29' })).toMatchObject({ dataDate: '2024-02-29' });
   });
   it('rejects a source that is blank after trimming', () => {
     expect(parse({ ...good, source: '   ' })).toBeNull();
@@ -184,7 +184,7 @@ describe('salary estimate boundary', () => {
 });
 
 describe('posted salary and rough tier boundary', () => {
-  const rough = { basis: 'family_rough', family: 'Data', rolesUsed: 3, p25: 31000, median: 40000, p75: 48000, spreadLow: 40000, spreadHigh: 43000, currency: 'ILS', period: 'month', gross: true, source: 'S', dataDate: '2026-11-30' };
+  const rough = { basis: 'family_rough', family: 'Data', rolesUsed: 3, p25: 31000, median: 40000, p75: 48000, spreadLow: 40000, spreadHigh: 43000, currency: 'ILS', period: 'month', gross: true, source: 'S', dataDate: '2026-10-20' };
   const parse = (extra: Record<string, unknown>) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), ...extra }] }).jobs[0];
   it('keeps a rough estimate only with a valid spread', () => {
     expect(parse({ salaryEstimate: rough }).salaryEstimate).toMatchObject({ basis: 'family_rough', spreadLow: 40000, spreadHigh: 43000 });
@@ -209,15 +209,23 @@ describe('posted salary and rough tier boundary', () => {
 
 // Cases from the second review. The same table runs against the frontend parser in jobsData.test.ts.
 describe('salary boundary: second review cases', () => {
-  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-11-30' };
+  const good = { basis: 'role_and_level', role: 'Software - Backend', level: 'Senior', p25: 39000, median: 42000, p75: 46000, currency: 'ILS', period: 'month', gross: true, source: 'Test survey', dataDate: '2026-10-20' };
   const rough = { ...good, basis: 'family_rough', family: 'Data', rolesUsed: 3, spreadLow: 40000, spreadHigh: 43000 };
   const parse = (extra: Record<string, unknown>) => parseJobsPayload({ ...payload(), jobs: [{ ...job(), ...extra }] }).jobs[0];
   it('accepts only an omitted gross flag or literal true', () => {
     for (const bad of ['false', 0, null, 'true', 1]) expect(parse({ salaryEstimate: { ...good, gross: bad } }).salaryEstimate).toBeUndefined();
     expect(parse({ salaryEstimate: good }).salaryEstimate).toMatchObject({ gross: true });
   });
+  it('drops survey data dated after the feed (Israel calendar date)', () => {
+    const at = (updatedAt: string, dataDate: string) => parseJobsPayload({ ...payload(), updatedAt, jobs: [{ ...job(), salaryEstimate: { ...good, dataDate } }] }).jobs[0].salaryEstimate;
+    expect(at('2026-10-20T10:00:00Z', '2026-10-21')).toBeUndefined();
+    expect(at('2026-10-20T10:00:00Z', '2026-10-20')).toMatchObject({ dataDate: '2026-10-20' });
+    // 22:30 UTC on 10-20 is already 12-01 in Israel (UTC+2).
+    expect(at('2026-10-20T22:30:00Z', '2026-10-21')).toMatchObject({ dataDate: '2026-10-21' });
+  });
   it('requires a positive integer comparison count when supplied', () => {
-    for (const bad of [0, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
+    for (const bad of [undefined, 0, 1, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, rolesUsed: 2 } }).salaryEstimate).toMatchObject({ rolesUsed: 2 });
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 3 } }).salaryEstimate).toMatchObject({ rolesUsed: 3 });
   });
   it('keeps a large annual range in a high-denomination currency', () => {
