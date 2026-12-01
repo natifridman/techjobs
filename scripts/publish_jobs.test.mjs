@@ -1,11 +1,12 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { publishJobs, validatePublishingPayload } from './publish_jobs.mjs';
+import { publishJobs, validatePublishingPayload, salaryFieldCounts } from './publish_jobs.mjs';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 let temp;
@@ -111,4 +112,13 @@ test('publisher requires a file and credentials and refuses remote plaintext HTT
     await assert.rejects(publishJobs({ inputPath, env: config, fetchImpl: async () => { calls++; } }));
     assert.equal(calls, 0);
   }
+});
+
+test('salary field counts show supplied versus retained so dropped fields are visible', () => {
+  const fixture = JSON.parse(fsSync.readFileSync(path.join(projectRoot, 'fixtures/salary_enriched_job.json'), 'utf8'));
+  const raw = source();
+  raw.jobs = [{ ...raw.jobs[0], ...fixture.source }, { ...raw.jobs[0], url: 'https://example.com/jobs/2', salaryEstimate: { p25: 1 }, postedSalary: { min: 5, max: 4, currency: 'ILS', period: 'month' } }, { ...raw.jobs[0], url: 'https://example.com/jobs/3' }];
+  raw.count = 3;
+  const counts = salaryFieldCounts(raw, validatePublishingPayload(raw));
+  assert.deepEqual(counts, { salaryEstimate: { supplied: 2, retained: 1 }, postedSalary: { supplied: 2, retained: 1 } });
 });
