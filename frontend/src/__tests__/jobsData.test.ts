@@ -209,7 +209,7 @@ describe('salary estimate boundary', () => {
   });
   it('rejects impossible dates, blank sources, non-gross figures and missing role or level', () => {
     expect(parse({ ...good, dataDate: '2026-02-30' })).toBeNull();
-    expect(parse({ ...good, dataDate: '2028-02-29' })).toMatchObject({ dataDate: '2028-02-29' });
+    expect(parse({ ...good, dataDate: '2024-02-29' })).toMatchObject({ dataDate: '2024-02-29' });
     expect(parse({ ...good, source: '   ' })).toBeNull();
     expect(parse({ ...good, gross: false })).toBeNull();
     expect(parse({ ...good, role: undefined })).toBeNull();
@@ -239,8 +239,18 @@ describe('salary boundary: second review cases', () => {
     for (const bad of ['false', 0, null, 'true', 1]) expect(parse({ salaryEstimate: { ...good, gross: bad } }).salaryEstimate).toBeUndefined();
     expect(parse({ salaryEstimate: good }).salaryEstimate).toMatchObject({ gross: true });
   });
+  it('drops survey data dated after the feed (Israel calendar date)', () => {
+    const at = (updatedAt: string, dataDate: string) => {
+      fixture = { schemaVersion: 1, updatedAt, count: 1, jobs: [{ company: 'A', title: 'E', url: 'https://x/1', job_category: 'software', salaryEstimate: { ...good, dataDate } }] };
+      return parseFixture().jobs[0].salaryEstimate;
+    };
+    expect(at('2026-11-30T10:00:00Z', '2026-12-01')).toBeUndefined();
+    expect(at('2026-11-30T10:00:00Z', '2026-11-30')).toMatchObject({ dataDate: '2026-11-30' });
+    expect(at('2026-11-30T22:30:00Z', '2026-12-01')).toMatchObject({ dataDate: '2026-12-01' });
+  });
   it('requires a positive integer comparison count when supplied', () => {
-    for (const bad of [0, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
+    for (const bad of [undefined, 0, 1, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, rolesUsed: 2 } }).salaryEstimate).toMatchObject({ rolesUsed: 2 });
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 3 } }).salaryEstimate).toMatchObject({ rolesUsed: 3 });
   });
   it('keeps a large annual range in a high-denomination currency', () => {
