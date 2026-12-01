@@ -228,6 +228,17 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 const rejectedSalaryShapes = { salaryEstimate: 0, postedSalary: 0 };
 const noteRejectedShape = (name, v) => { if (v !== undefined && v !== null && !isPlainObject(v)) rejectedSalaryShapes[name] += 1; };
 const publicPostedSalary = ({ min, max, currency, period }) => ({ min, max, currency, period });
+// A posted range is pay for the location and terms the employer scoped it to. When the evidence
+// names a non-Israeli place or "US only", or ties the range to variable pay (OTE, commission, total
+// compensation), the range is not safely attributable to the Israeli posting as base pay, so the
+// converter drops it and counts the drop. Defense in depth: the producer already omits these ranges.
+const NON_ISRAELI_PLACE = /\b(?:United States|U\.?S\.?A?\.?|Canada|Ireland|Germany|Bulgaria|Poland|Romania|Ukraine|UK|United Kingdom|England|Europe|India|Spain|France|Netherlands|Portugal|Serbia|Cyprus|Greece|Australia|New York|San Francisco|California|Seattle|Austin|Boston|London|Toronto|Berlin|Raleigh|Texas|Colorado|Illinois|Washington|Austria|Italy|Czech Republic|Czechia|Switzerland|Sweden|Belgium|Denmark|Hungary|Mexico|Brazil|Singapore|Japan|Hong Kong|Dubai|UAE|Lithuania|Latvia|Estonia|Slovakia|Croatia|Turkey|Finland|Norway|Argentina|Colombia|Chicago|Miami|Atlanta|Denver|Los Angeles)\b|\bUS only\b/i;
+const VARIABLE_PAY = /\b(?:OTE|on[- ]target earnings?|commissions?|uncapped|total (?:cash|compensation|target|comp)|variable (?:pay|compensation|comp))\b/i;
+const unsafePostedSalaryScope = (p) => {
+  if (!isPlainObject(p) || typeof p.evidence !== 'string') return false;
+  return NON_ISRAELI_PLACE.test(p.evidence) || VARIABLE_PAY.test(p.evidence);
+};
+const rejectedSalaryScopes = { postedSalary: 0 };
 const jobs = israeliRows.map(j => {
   const { city, cityHe } = normalizeCity(
     (typeof j.city === 'string' && j.city) || (typeof j.location === 'string' && j.location) || null,
@@ -283,13 +294,18 @@ const jobs = israeliRows.map(j => {
     // renderer's parser validates them. The posted range keeps its numbers but
     // never the description excerpt (evidence), which belongs to gated content.
     ...(noteRejectedShape('salaryEstimate', j.salaryEstimate), isPlainObject(j.salaryEstimate) ? { salaryEstimate: j.salaryEstimate } : {}),
-    ...(noteRejectedShape('postedSalary', j.postedSalary), isPlainObject(j.postedSalary) ? { postedSalary: publicPostedSalary(j.postedSalary) } : {}),
+    ...(noteRejectedShape('postedSalary', j.postedSalary), isPlainObject(j.postedSalary)
+      ? (unsafePostedSalaryScope(j.postedSalary)
+        ? (rejectedSalaryScopes.postedSalary += 1, {})
+        : { postedSalary: publicPostedSalary(j.postedSalary) })
+      : {}),
   };
 });
 
 for (const [name, n] of Object.entries(rejectedSalaryShapes)) {
   if (n > 0) console.warn(`convert_jobs: dropped ${n} ${name} value(s) that were not objects`);
 }
+if (rejectedSalaryScopes.postedSalary > 0) console.warn(`convert_jobs: dropped ${rejectedSalaryScopes.postedSalary} postedSalary value(s) scoped to a non-Israeli location or variable pay`);
 
 const payload = {
   // Versioned data contract with the frontend (jobsData.ts validates it).
