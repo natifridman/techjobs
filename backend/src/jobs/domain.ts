@@ -177,7 +177,12 @@ function isCalendarDate(value: unknown): value is string {
 
 // Survey-based salary range. Anything malformed or out of order becomes null so
 // a bad record renders without a salary block instead of a wrong number.
-function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
+// Calendar date (YYYY-MM-DD) of the feed's updatedAt in Israel time, used to reject survey data dated after the feed.
+function feedCalendarDate(updatedAt: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.parse(updatedAt)));
+}
+
+function cleanSalaryEstimate(value: unknown, feedDate: string): SalaryEstimate | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as Record<string, unknown>;
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 && x < 1_000_000 ? x : null);
@@ -185,6 +190,8 @@ function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
   if (p25 === null || median === null || p75 === null || !(p25 <= median && median <= p75)) return null;
   if (v.basis !== 'role_and_level' && v.basis !== 'role_all_levels' && v.basis !== 'family_rough') return null;
   if (typeof v.source !== 'string' || cleanString(v.source).trim() === '' || !isCalendarDate(v.dataDate)) return null;
+  // Survey data cannot be newer than the feed that carries it (compared as an Israel-time calendar date).
+  if ((v.dataDate as string) > feedDate) return null;
   if (v.currency !== 'ILS' || v.period !== 'month') return null;
   // Amounts are gross base pay per month; an explicitly non-gross figure is not comparable, so drop it.
   if (v.gross !== undefined && v.gross !== true) return null;
@@ -203,8 +210,8 @@ function cleanSalaryEstimate(value: unknown): SalaryEstimate | null {
     if (lo === null || hi === null || lo > hi) return null;
     out.spreadLow = lo; out.spreadHigh = hi;
     out.family = family;
-    if (v.rolesUsed !== undefined) {
-      if (typeof v.rolesUsed !== 'number' || !Number.isInteger(v.rolesUsed) || v.rolesUsed < 1) return null;
+    {
+      if (typeof v.rolesUsed !== 'number' || !Number.isInteger(v.rolesUsed) || v.rolesUsed < 2) return null;
       out.rolesUsed = v.rolesUsed;
     }
   }
@@ -252,6 +259,7 @@ export function parseJobsPayload(raw: unknown): JobsPayload {
     throw new Error('Incompatible jobs payload: missing jobs array');
   }
   const jobs: Job[] = [];
+  const feedDate = Number.isFinite(Date.parse(String(envelope.updatedAt))) ? feedCalendarDate(String(envelope.updatedAt)) : '0000-00-00';
   let dropped = 0;
   for (const record of envelope.jobs) {
     // A job url becomes a rendered href: anything but http(s) (e.g. a
@@ -282,7 +290,7 @@ export function parseJobsPayload(raw: unknown): JobsPayload {
       const v = input[f];
       rec[f] = typeof v === 'string' && v !== '' ? cleanString(v) : null;
     }
-    const salaryEstimate = cleanSalaryEstimate(input.salaryEstimate);
+    const salaryEstimate = cleanSalaryEstimate(input.salaryEstimate, feedDate);
     if (salaryEstimate) rec.salaryEstimate = salaryEstimate; else delete rec.salaryEstimate;
     const postedSalary = cleanPostedSalary(input.postedSalary);
     if (postedSalary) rec.postedSalary = postedSalary; else delete rec.postedSalary;
