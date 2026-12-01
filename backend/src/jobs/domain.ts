@@ -179,7 +179,10 @@ function isCalendarDate(value: unknown): value is string {
 // a bad record renders without a salary block instead of a wrong number.
 // Calendar date (YYYY-MM-DD) of the feed's updatedAt in Israel time, used to reject survey data dated after the feed.
 function feedCalendarDate(updatedAt: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.parse(updatedAt)));
+  // Built from date parts so the result does not depend on the runtime's locale date format.
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(Date.parse(updatedAt)));
+  const get = (type: string) => parts.find((x) => x.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
 function cleanSalaryEstimate(value: unknown, feedDate: string): SalaryEstimate | null {
@@ -208,6 +211,8 @@ function cleanSalaryEstimate(value: unknown, feedDate: string): SalaryEstimate |
   if (v.basis === 'family_rough') {
     const lo = num(v.spreadLow), hi = num(v.spreadHigh);
     if (lo === null || hi === null || lo > hi) return null;
+    // The aggregate median is the middle of the comparison roles' medians, so it must lie inside their spread.
+    if (median < lo || median > hi) return null;
     out.spreadLow = lo; out.spreadHigh = hi;
     out.family = family;
     {
