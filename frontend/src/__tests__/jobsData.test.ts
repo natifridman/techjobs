@@ -248,6 +248,22 @@ describe('salary boundary: second review cases', () => {
     expect(at('2026-11-30T10:00:00Z', '2026-11-30')).toMatchObject({ dataDate: '2026-11-30' });
     expect(at('2026-11-30T22:30:00Z', '2026-12-01')).toMatchObject({ dataDate: '2026-12-01' });
   });
+  it('requires the aggregate median to lie inside the comparison spread', () => {
+    expect(parse({ salaryEstimate: { ...rough, median: 42000, spreadLow: 15000, spreadHigh: 19000 } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, median: 42000, spreadLow: 43000, spreadHigh: 48000 } }).salaryEstimate).toBeUndefined();
+    expect(parse({ salaryEstimate: { ...rough, median: 40000, spreadLow: 40000, spreadHigh: 43000 } }).salaryEstimate).toMatchObject({ spreadLow: 40000 });
+    expect(parse({ salaryEstimate: { ...rough, median: 43000, spreadLow: 40000, spreadHigh: 43000 } }).salaryEstimate).toMatchObject({ spreadHigh: 43000 });
+  });
+  it('compares the survey date with the feed date without relying on the locale date format', () => {
+    const original = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!;
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { configurable: true, get: () => () => '10/21/2026' });
+    try {
+      fixture = { schemaVersion: 1, updatedAt: '2026-10-20T10:00:00Z', count: 1, jobs: [{ company: 'A', title: 'E', url: 'https://x/1', job_category: 'software', salaryEstimate: { ...good, dataDate: '2026-10-20' } }] };
+      expect(parseFixture().jobs[0].salaryEstimate).toMatchObject({ dataDate: '2026-10-20' });
+    } finally {
+      Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', original);
+    }
+  });
   it('requires a positive integer comparison count when supplied', () => {
     for (const bad of [undefined, 0, 1, -1, 1.5, '3', null]) expect(parse({ salaryEstimate: { ...rough, rolesUsed: bad } }).salaryEstimate).toBeUndefined();
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 2 } }).salaryEstimate).toMatchObject({ rolesUsed: 2 });
