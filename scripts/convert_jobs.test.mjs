@@ -354,6 +354,39 @@ test('rows without salary data convert exactly as before', async () => {
   }
 });
 
+test('conversion drops posted ranges scoped to a non-Israeli location or variable pay', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-scope-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    const row = (n, evidence) => ({
+      company: 'A', title: 'Engineer ' + n, url: 'https://x/' + n, city: 'Tel Aviv',
+      postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', evidence },
+    });
+    fs.writeFileSync(input, JSON.stringify([
+      row(1, 'Tel Aviv / Boston. Boston salary range is $90,000-$110,000.'),
+      row(2, 'Salary range (US only): $90,000 - $110,000. Tel Aviv, Boston'),
+      row(3, 'Salary range (OTE): $90,000 - $110,000 per year'),
+      row(4, 'Salary range $90,000 - $110,000 plus commission'),
+      row(5, 'The base salary range for this role is $90,000 - $110,000.'),
+    ]));
+    const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    const jobs = JSON.parse(fs.readFileSync(output, 'utf8')).jobs;
+    assert.equal('postedSalary' in jobs[0], false);
+    assert.equal('postedSalary' in jobs[1], false);
+    assert.equal('postedSalary' in jobs[2], false);
+    assert.equal('postedSalary' in jobs[3], false);
+    assert.deepEqual(jobs[4].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year' });
+    assert.match(r.stderr, /dropped 4 postedSalary value\(s\) scoped to a non-Israeli location or variable pay/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('conversion reports salary values dropped for having the wrong shape', async () => {
   const os = await import('node:os');
   const path = await import('node:path');
