@@ -329,7 +329,7 @@ test('conversion keeps both salary fields and drops the description excerpt from
     const text = fs.readFileSync(output, 'utf8');
     const job = JSON.parse(text).jobs[0];
     assert.deepEqual(job.salaryEstimate, fixture.source.salaryEstimate);
-    assert.deepEqual(job.postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month' });
+    assert.deepEqual(job.postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month', scope: 'israel', compensationBasis: 'base' });
     assert.equal('evidence' in job.postedSalary, false);
     assert.equal(JSON.stringify(job.postedSalary).includes(fixture.privateText), false);
   } finally {
@@ -354,7 +354,7 @@ test('rows without salary data convert exactly as before', async () => {
   }
 });
 
-test('conversion drops posted ranges scoped to a non-Israeli location or variable pay', async () => {
+test('conversion drops posted ranges without a verified Israeli scope and base compensation basis', async () => {
   const os = await import('node:os');
   const path = await import('node:path');
   const { spawnSync } = await import('node:child_process');
@@ -362,42 +362,33 @@ test('conversion drops posted ranges scoped to a non-Israeli location or variabl
   try {
     const input = path.join(tmp, 'in.json');
     const output = path.join(tmp, 'out.json');
-    const row = (n, evidence) => ({
+    const ok = { scope: 'israel', compensationBasis: 'base' };
+    const row = (n, posted, extra = {}) => ({
       company: 'A', title: 'Engineer ' + n, url: 'https://x/' + n, city: 'Tel Aviv',
-      postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', evidence },
+      postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', ...posted }, ...extra,
     });
-    fs.writeFileSync(input, JSON.stringify([
-      row(1, 'Tel Aviv / Boston. Boston salary range is $90,000-$110,000.'),
-      row(2, 'Salary range (US only): $90,000 - $110,000. Tel Aviv, Boston'),
-      row(3, 'Salary range (OTE): $90,000 - $110,000 per year'),
-      row(4, 'Salary range $90,000 - $110,000 plus commission'),
-      row(5, 'The base salary range for this role is $90,000 - $110,000.'),
-      {
-        company: 'Acme', title: 'Vancouver-only range', url: 'https://jobs.example.com/vancouver', city: 'Tel Aviv',
-        location: 'Tel Aviv or Vancouver, Canada',
-        description: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.',
-        postedSalary: { min: 90000, max: 110000, currency: 'CAD', period: 'year', evidence: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.' },
-      },
-      {
-        company: 'Acme', title: 'Boston-only range with no evidence field', url: 'https://jobs.example.com/boston', city: 'Tel Aviv',
-        location: 'Tel Aviv or Boston, USA',
-        description: 'Boston compensation is USD 90,000 to USD 110,000 annually.',
-        postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', country: 'US', location: 'Boston' },
-      },
-      row(8, ''),
-    ]));
+    const rows = [
+      row(1, ok, { }),                                                         // verified: survives
+      row(2, { evidence: 'Boston salary range is $90,000-$110,000.' }),        // no scope, no basis
+      row(3, { scope: 'israel' }),                                             // basis missing
+      row(4, { compensationBasis: 'base' }),                                   // scope missing
+      row(5, { scope: 'israel', compensationBasis: 'includes_variable' }),     // includes commission
+      row(6, { scope: 'US', compensationBasis: 'base' }),                      // not Israeli
+      row(7, { ...ok, location: 'San Diego' }),                                // scope israel but location San Diego
+      row(8, { ...ok, country: 'US', location: 'Boston' }),                    // structured US scope
+      row(9, { ...ok, evidence: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.' }),
+      row(10, { ...ok, location: 'Tel Aviv' }),                                // Israeli location: survives
+      row(11, { ...ok, evidence: 'Base salary ILS 35,000-45,000 per month plus a separate commission.' }), // base, separate commission: survives
+    ];
+    fs.writeFileSync(input, JSON.stringify(rows));
     const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
     assert.equal(r.status, 0);
     const jobs = JSON.parse(fs.readFileSync(output, 'utf8')).jobs;
-    assert.equal('postedSalary' in jobs[0], false);
-    assert.equal('postedSalary' in jobs[1], false);
-    assert.equal('postedSalary' in jobs[2], false);
-    assert.equal('postedSalary' in jobs[3], false);
-    assert.deepEqual(jobs[4].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year' });
-    assert.equal('postedSalary' in jobs[5], false, 'Vancouver-only range must be omitted');
-    assert.equal('postedSalary' in jobs[6], false, 'Boston range without evidence must be omitted');
-    assert.equal('postedSalary' in jobs[7], false, 'range with empty evidence must be omitted');
-    assert.match(r.stderr, /dropped 7 postedSalary value\(s\) scoped to a non-Israeli location or variable pay/);
+    const kept = jobs.map((j) => 'postedSalary' in j);
+    assert.deepEqual(kept, [true, false, false, false, false, false, false, false, false, true, true]);
+    assert.deepEqual(jobs[0].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year', scope: 'israel', compensationBasis: 'base' });
+    assert.equal('evidence' in jobs[10].postedSalary, false);
+    assert.match(r.stderr, /dropped 8 postedSalary value\(s\) without a verified Israeli scope and base compensation basis/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
