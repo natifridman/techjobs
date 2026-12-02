@@ -234,17 +234,28 @@ const publicPostedSalary = ({ min, max, currency, period, scope, compensationBas
 // converter drops it and counts the drop. Defense in depth: the producer already omits these ranges.
 const NON_ISRAELI_PLACE = /\b(?:United States|U\.?S\.?A?\.?|Canada|Ireland|Germany|Bulgaria|Poland|Romania|Ukraine|UK|United Kingdom|England|Europe|India|Spain|France|Netherlands|Portugal|Serbia|Cyprus|Greece|Australia|New York|San Francisco|California|Seattle|Austin|Boston|London|Toronto|Berlin|Raleigh|Texas|Colorado|Illinois|Washington|Austria|Italy|Czech Republic|Czechia|Switzerland|Sweden|Belgium|Denmark|Hungary|Mexico|Brazil|Singapore|Japan|Hong Kong|Dubai|UAE|Lithuania|Latvia|Estonia|Slovakia|Croatia|Turkey|Finland|Norway|Argentina|Colombia|Chicago|Miami|Atlanta|Denver|Los Angeles|Vancouver|Montreal|Ottawa|Calgary|Dublin|Paris|Amsterdam|Munich|Warsaw|Sofia|Bucharest|Kyiv|Kiev|Madrid|Barcelona|Lisbon|Sydney|Melbourne|Bangalore|Bengaluru|Pune|Mumbai|Delhi|Mexico City|S[aã]o Paulo|Dallas|Houston|Philadelphia|Pittsburgh|Portland|San Jose|Palo Alto|Mountain View|Sunnyvale|Menlo Park|NYC|Minneapolis|Phoenix|Vienna|Prague|Zurich|Stockholm|Copenhagen|Budapest|Athens|Limassol|Nicosia|Tokyo|Seoul|Shanghai|Beijing|Bangkok|Kuala Lumpur|Manila)\b|\bUS only\b/i;
 const ISRAEL_COUNTRY = /^(?:IL|ISR|Israel)$/i;
-const unsafePostedSalaryScope = (p) => {
+// The full salary scope must cover every opening the card displays: a place-limited range is kept only when its
+// places are all recognized Israeli places and together include every city of the job; otherwise it is dropped,
+// because the card cannot show a location restriction.
+const SALARY_LOCATION_SPLIT = /\s*(?:[\/,;|&]|\bor\b|\band\b)\s*/i;
+const salaryLocationCovers = (location, jobCities) => {
+  if (NON_ISRAELI_PLACE.test(location)) return false;
+  const covered = new Set();
+  for (const seg of location.split(SALARY_LOCATION_SPLIT).map((x) => x.trim()).filter(Boolean)) {
+    if (ISRAEL_COUNTRY.test(seg)) return true; // "Israel" covers every Israeli opening
+    const c = normalizeCity(seg).city;
+    if (c === null) return false; // an unrecognized place: cannot be shown as covered
+    covered.add(c);
+  }
+  return covered.size > 0 && jobCities.every((c) => covered.has(c));
+};
+const unsafePostedSalaryScope = (p, jobCities = []) => {
   if (!isPlainObject(p)) return false;
   // The producer must state that the range is scoped to the Israeli posting and is base pay. Anything else is unverified.
   if (p.scope !== 'israel' || p.compensationBasis !== 'base') return true;
-  // Structured place fields, when present, must not contradict the scope.
+  // Structured place fields, when present, must cover the whole displayed posting.
   if (typeof p.country === 'string' && p.country.trim() && !ISRAEL_COUNTRY.test(p.country.trim())) return true;
-  if (typeof p.location === 'string' && p.location.trim()) {
-    const loc = p.location.trim();
-    if (NON_ISRAELI_PLACE.test(loc)) return true;
-    if (!ISRAEL_COUNTRY.test(loc) && normalizeCity(loc).city === null) return true; // an unrecognized place (e.g. San Diego) is not Israeli
-  }
+  if (typeof p.location === 'string' && p.location.trim() && !salaryLocationCovers(p.location.trim(), jobCities)) return true;
   // Defense in depth on the evidence excerpt.
   if (typeof p.evidence === 'string' && NON_ISRAELI_PLACE.test(p.evidence)) return true;
   return false;
@@ -306,7 +317,7 @@ const jobs = israeliRows.map(j => {
     // never the description excerpt (evidence), which belongs to gated content.
     ...(noteRejectedShape('salaryEstimate', j.salaryEstimate), isPlainObject(j.salaryEstimate) ? { salaryEstimate: j.salaryEstimate } : {}),
     ...(noteRejectedShape('postedSalary', j.postedSalary), isPlainObject(j.postedSalary)
-      ? (unsafePostedSalaryScope(j.postedSalary)
+      ? (unsafePostedSalaryScope(j.postedSalary, cities)
         ? (rejectedSalaryScopes.postedSalary += 1, {})
         : { postedSalary: publicPostedSalary(j.postedSalary) })
       : {}),
