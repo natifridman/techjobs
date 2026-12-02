@@ -21,11 +21,23 @@ export function validatePublishingPayload(raw) {
   return payload;
 }
 
+// Supplied vs retained counts per salary field, so a producer format change that the parser silently drops is visible.
+export function salaryFieldCounts(raw, payload) {
+  const has = (v) => v !== undefined && v !== null;
+  const out = {};
+  for (const f of ['salaryEstimate', 'postedSalary']) {
+    out[f] = { supplied: raw.jobs.filter((j) => has(j && j[f])).length, retained: payload.jobs.filter((j) => has(j[f])).length };
+  }
+  return out;
+}
+
 export async function publishJobs({ inputPath, env = process.env, fetchImpl = fetch } = {}) {
   if (!inputPath) throw new Error('Usage: npm --prefix backend run publish:jobs -- /path/to/jobs.json');
   // Validate before making any network request. Reuse the API parser so the
   // stored feed follows the same normalization and public Job projection.
-  const payload = validatePublishingPayload(JSON.parse(await fs.readFile(inputPath, 'utf8')));
+  const raw = JSON.parse(await fs.readFile(inputPath, 'utf8'));
+  const payload = validatePublishingPayload(raw);
+  const salary = salaryFieldCounts(raw, payload);
   const base = env.SUPABASE_URL;
   const key = env.SUPABASE_SERVICE_KEY;
   if (!base || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_KEY are required');
@@ -49,13 +61,16 @@ export async function publishJobs({ inputPath, env = process.env, fetchImpl = fe
     body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(`Jobs feed upload failed (${response.status})`);
-  return { bucket, object, count: payload.count, updatedAt: payload.updatedAt };
+  return { bucket, object, count: payload.count, updatedAt: payload.updatedAt, salary };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const result = await publishJobs({ inputPath: process.argv[2] });
     console.log(`Published ${result.count} jobs to private ${result.bucket}/${result.object} (${result.updatedAt})`);
+    for (const [field, c] of Object.entries(result.salary)) {
+      console.log(`${field}: supplied ${c.supplied}, retained ${c.retained}${c.supplied > c.retained ? ` (${c.supplied - c.retained} dropped by validation)` : ''}`);
+    }
   } catch (error) {
     // Do not print fetch response bodies, URLs, environment values or keys.
     console.error(`Jobs publish failed: ${error instanceof Error ? error.message : 'Unknown error'}`);

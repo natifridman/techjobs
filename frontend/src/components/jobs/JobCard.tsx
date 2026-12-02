@@ -71,6 +71,13 @@ function JobDescription({ description, openOnReturn }: { description: string; op
   );
 }
 
+const CURRENCY_SYMBOL: Record<string, string> = { ILS: '₪', USD: '$', EUR: '€', GBP: '£' };
+function formatMoney(amount: number, currency: string): string {
+  const symbol = CURRENCY_SYMBOL[currency];
+  const n = amount.toLocaleString('en-US');
+  return symbol ? `${symbol}${n}` : `${n} ${currency}`;
+}
+
 export default function JobCard({
   job,
   onSave,
@@ -156,6 +163,40 @@ export default function JobCard({
           </span>
         ))}
       </div>
+      {job.postedSalary && (
+        <div className="mb-3 rounded-md bg-page px-3 py-2 text-xs text-muted" data-testid="posted-salary">
+          <div className="font-medium text-ink">Salary posted by the employer</div>
+          <div className="mt-0.5">
+            {`${formatMoney(job.postedSalary.min, job.postedSalary.currency)} to ${formatMoney(job.postedSalary.max, job.postedSalary.currency)}`}
+            {job.postedSalary.period === 'unspecified' ? '' : ` per ${job.postedSalary.period}`}
+          </div>
+          <div className="mt-0.5">Taken from the job description. Check the description for the location and terms.</div>
+        </div>
+      )}
+      {job.salaryEstimate && job.salaryEstimate.basis !== 'family_rough' && (
+        <div className="mb-3 rounded-md bg-page px-3 py-2 text-xs text-muted" data-testid="salary-estimate">
+          <div className="font-medium text-ink">Estimated salary range (survey-based)</div>
+          <div className="mt-0.5">
+            {`₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, full-time gross base pay (before bonus and equity)`}
+            {` (median ₪${job.salaryEstimate.median.toLocaleString('en-US')})`}
+          </div>
+          <div className="mt-0.5">
+            {job.salaryEstimate.basis === 'role_all_levels' ? `Typical for ${job.salaryEstimate.role}, all levels. ` : `Typical for ${job.salaryEstimate.role}, ${job.salaryEstimate.level}. `}
+            {`Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}. Not an employer offer.`}
+          </div>
+        </div>
+      )}
+      {job.salaryEstimate && job.salaryEstimate.basis === 'family_rough' && (
+        <div className="mb-3 rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted" data-testid="salary-rough">
+          <div className="font-medium text-ink">Rough estimate, low confidence</div>
+          <div className="mt-0.5">
+            {`About ₪${job.salaryEstimate.p25.toLocaleString('en-US')} to ₪${job.salaryEstimate.p75.toLocaleString('en-US')} per month, full-time gross base pay (before bonus and equity)`}
+          </div>
+          <div className="mt-0.5">
+            {`Based on the middle of survey ranges for other ${job.salaryEstimate.family} roles (role medians span ₪${(job.salaryEstimate.spreadLow ?? 0).toLocaleString('en-US')} to ₪${(job.salaryEstimate.spreadHigh ?? 0).toLocaleString('en-US')}). This job's exact role was not surveyed. Source: ${job.salaryEstimate.source}, data as of ${job.salaryEstimate.dataDate}.`}
+          </div>
+        </div>
+      )}
       {(job.cities.length > 1 || job.technologies.length > 3) && (
         <button
           type="button"

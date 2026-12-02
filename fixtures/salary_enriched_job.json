@@ -1,0 +1,25 @@
+{
+  "source": {
+    "company": "Acme",
+    "title": "Backend Engineer",
+    "location": "Tel Aviv",
+    "url": "https://jobs.example.com/salary-1",
+    "city": "Tel Aviv",
+    "description": "Private description for signed-in readers. Salary range: 35,000 to 45,000 ILS per month.",
+    "seniority": "Senior",
+    "technologies": ["Node.js"],
+    "postedAt": "2026-11-20",
+    "firstSeenAt": "2026-11-20",
+    "salaryEstimate": {
+      "basis": "role_and_level", "role": "Software - Backend", "level": "Senior",
+      "p25": 39000, "median": 42000, "p75": 46000, "currency": "ILS", "period": "month", "gross": true,
+      "source": "Test survey", "dataDate": "2026-10-20"
+    },
+    "postedSalary": {
+      "min": 35000, "max": 45000, "currency": "ILS", "period": "month",
+      "scope": "israel", "compensationBasis": "base",
+      "evidence": "Salary range: 35,000 to 45,000 ILS per month."
+    }
+  },
+  "privateText": "Salary range: 35,000 to 45,000 ILS per month."
+}

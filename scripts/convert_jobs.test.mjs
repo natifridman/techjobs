@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { deriveJobCategory, deriveRegions, isForeignOnlyListing, normalizeCity } from './convert_jobs.mjs';
 
 // Regression: Strauss screenshot cases - Hebrew titles must never default to software.
@@ -308,6 +309,109 @@ test('cities array entries are normalized, deduped, and junk discarded', async (
     execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
     const payload = JSON.parse(fs.readFileSync(output, 'utf8'));
     assert.deepEqual(payload.jobs[0].cities, ['Tel Aviv', 'Haifa']);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// Shared fixture: one enriched job followed through conversion (see also publish_jobs.test.mjs,
+// backend jobs route test and frontend JobCardSalary test).
+test('conversion keeps both salary fields and drops the description excerpt from the posted range', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const fixture = JSON.parse(fs.readFileSync('fixtures/salary_enriched_job.json', 'utf8'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-salary-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    fs.writeFileSync(input, JSON.stringify([fixture.source]));
+    execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
+    const text = fs.readFileSync(output, 'utf8');
+    const job = JSON.parse(text).jobs[0];
+    assert.deepEqual(job.salaryEstimate, fixture.source.salaryEstimate);
+    assert.deepEqual(job.postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month', scope: 'israel', compensationBasis: 'base' });
+    assert.equal('evidence' in job.postedSalary, false);
+    assert.equal(JSON.stringify(job.postedSalary).includes(fixture.privateText), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('rows without salary data convert exactly as before', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-nosalary-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    fs.writeFileSync(input, JSON.stringify([{ company: 'A', title: 'Engineer', url: 'https://x/1', city: 'Tel Aviv', salaryEstimate: 'x', postedSalary: [1] }]));
+    execFileSync(process.execPath, ['scripts/convert_jobs.mjs', input, output]);
+    const job = JSON.parse(fs.readFileSync(output, 'utf8')).jobs[0];
+    assert.equal('salaryEstimate' in job, false);
+    assert.equal('postedSalary' in job, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('conversion drops posted ranges without a verified Israeli scope and base compensation basis', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-scope-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    const ok = { scope: 'israel', compensationBasis: 'base' };
+    const row = (n, posted, extra = {}) => ({
+      company: 'A', title: 'Engineer ' + n, url: 'https://x/' + n, city: 'Tel Aviv',
+      postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', ...posted }, ...extra,
+    });
+    const rows = [
+      row(1, ok, { }),                                                         // verified: survives
+      row(2, { evidence: 'Boston salary range is $90,000-$110,000.' }),        // no scope, no basis
+      row(3, { scope: 'israel' }),                                             // basis missing
+      row(4, { compensationBasis: 'base' }),                                   // scope missing
+      row(5, { scope: 'israel', compensationBasis: 'includes_variable' }),     // includes commission
+      row(6, { scope: 'US', compensationBasis: 'base' }),                      // not Israeli
+      row(7, { ...ok, location: 'San Diego' }),                                // scope israel but location San Diego
+      row(8, { ...ok, country: 'US', location: 'Boston' }),                    // structured US scope
+      row(9, { ...ok, evidence: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.' }),
+      row(10, { ...ok, location: 'Tel Aviv' }),                                // Israeli location: survives
+      row(11, { ...ok, evidence: 'Base salary ILS 35,000-45,000 per month plus a separate commission.' }), // base, separate commission: survives
+    ];
+    rows.push(row(12, { ...ok, location: 'Tel Aviv / San Diego' }));                                  // restriction includes a foreign place
+    rows.push(row(13, { ...ok, location: 'Haifa' }, { cities: ['Tel Aviv', 'Haifa'] }));              // Haifa-only on a Tel Aviv/Haifa listing
+    rows.push(row(14, { ...ok, location: 'Tel Aviv, Haifa' }, { cities: ['Tel Aviv', 'Haifa'] }));    // covers every displayed city: survives
+    rows.push(row(15, { ...ok, location: 'Israel' }, { cities: ['Tel Aviv', 'Haifa'] }));             // whole country: survives
+    fs.writeFileSync(input, JSON.stringify(rows));
+    const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    const jobs = JSON.parse(fs.readFileSync(output, 'utf8')).jobs;
+    const kept = jobs.map((j) => 'postedSalary' in j);
+    assert.deepEqual(kept, [true, false, false, false, false, false, false, false, false, true, true, false, false, true, true]);
+    assert.deepEqual(jobs[0].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year', scope: 'israel', compensationBasis: 'base' });
+    assert.equal('evidence' in jobs[10].postedSalary, false);
+    assert.match(r.stderr, /dropped 10 postedSalary value\(s\) without a verified Israeli scope and base compensation basis/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('conversion reports salary values dropped for having the wrong shape', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-shape-'));
+  try {
+    const input = path.join(tmp, 'in.json');
+    const output = path.join(tmp, 'out.json');
+    const row = (n, extra) => ({ company: 'A', title: 'Engineer ' + n, url: 'https://x/' + n, city: 'Tel Aviv', ...extra });
+    fs.writeFileSync(input, JSON.stringify([row(1, { salaryEstimate: 'x', postedSalary: [1] }), row(2, { salaryEstimate: 5 }), row(3, {}), row(4, { salaryEstimate: null })]));
+    const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
+    assert.equal(r.status, 0);
+    assert.match(r.stderr, /dropped 2 salaryEstimate value\(s\) that were not objects/);
+    assert.match(r.stderr, /dropped 1 postedSalary value\(s\) that were not objects/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
