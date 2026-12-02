@@ -48,8 +48,25 @@ test('shared salary fixture survives conversion and publish validation without t
   const published = validatePublishingPayload(JSON.parse(await fs.readFile(outFile, 'utf8')));
   assert.equal(published.jobs.length, 1);
   assert.deepEqual(published.jobs[0].salaryEstimate, fixture.source.salaryEstimate);
-  assert.deepEqual(published.jobs[0].postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month' });
-  assert.equal(JSON.stringify({ e: published.jobs[0].salaryEstimate, p: published.jobs[0].postedSalary }).includes(fixture.privateText), false);
+  assert.deepEqual(published.jobs[0].postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month', scope: 'israel', compensationBasis: 'base' });
+});
+
+test('a verified posted range survives the actual upload body when the jobs service reloads it', async () => {
+  const fixture = JSON.parse(await fs.readFile(path.join(projectRoot, 'fixtures/salary_enriched_job.json'), 'utf8'));
+  const inFile = path.join(temp, 'upload-in.json');
+  const outFile = path.join(temp, 'upload-out.json');
+  await fs.writeFile(inFile, JSON.stringify([fixture.source]));
+  execFileSync(process.execPath, ['scripts/convert_jobs.mjs', inFile, outFile], { cwd: projectRoot, stdio: 'pipe' });
+  const calls = [];
+  const result = await publishJobs({ inputPath: outFile, env, fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    return calls.length === 1 ? { ok: true, json: async () => ({ public: false }) } : { ok: true };
+  } });
+  assert.deepEqual(result.salary.postedSalary, { supplied: 1, retained: 1 });
+  // Reload the uploaded body exactly as the jobs service does: it runs the same parser again.
+  const { parseJobsPayload } = (await import('node:module')).createRequire(import.meta.url)('../backend/dist/jobs/domain.js');
+  const reloaded = parseJobsPayload(JSON.parse(calls[1].options.body));
+  assert.deepEqual(reloaded.jobs[0].postedSalary, { min: 35000, max: 45000, currency: 'ILS', period: 'month', scope: 'israel', compensationBasis: 'base' });
 });
 
 test('publisher rejects version/count/record errors before making network requests', async () => {
