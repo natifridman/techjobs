@@ -227,22 +227,27 @@ const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArr
 // Salary fields supplied in a shape the contract cannot carry (array, string, number) are dropped here, so count them.
 const rejectedSalaryShapes = { salaryEstimate: 0, postedSalary: 0 };
 const noteRejectedShape = (name, v) => { if (v !== undefined && v !== null && !isPlainObject(v)) rejectedSalaryShapes[name] += 1; };
-const publicPostedSalary = ({ min, max, currency, period }) => ({ min, max, currency, period });
+const publicPostedSalary = ({ min, max, currency, period, scope, compensationBasis }) => ({ min, max, currency, period, scope, compensationBasis });
 // A posted range is pay for the location and terms the employer scoped it to. When the evidence
 // names a non-Israeli place or "US only", or ties the range to variable pay (OTE, commission, total
 // compensation), the range is not safely attributable to the Israeli posting as base pay, so the
 // converter drops it and counts the drop. Defense in depth: the producer already omits these ranges.
 const NON_ISRAELI_PLACE = /\b(?:United States|U\.?S\.?A?\.?|Canada|Ireland|Germany|Bulgaria|Poland|Romania|Ukraine|UK|United Kingdom|England|Europe|India|Spain|France|Netherlands|Portugal|Serbia|Cyprus|Greece|Australia|New York|San Francisco|California|Seattle|Austin|Boston|London|Toronto|Berlin|Raleigh|Texas|Colorado|Illinois|Washington|Austria|Italy|Czech Republic|Czechia|Switzerland|Sweden|Belgium|Denmark|Hungary|Mexico|Brazil|Singapore|Japan|Hong Kong|Dubai|UAE|Lithuania|Latvia|Estonia|Slovakia|Croatia|Turkey|Finland|Norway|Argentina|Colombia|Chicago|Miami|Atlanta|Denver|Los Angeles|Vancouver|Montreal|Ottawa|Calgary|Dublin|Paris|Amsterdam|Munich|Warsaw|Sofia|Bucharest|Kyiv|Kiev|Madrid|Barcelona|Lisbon|Sydney|Melbourne|Bangalore|Bengaluru|Pune|Mumbai|Delhi|Mexico City|S[aã]o Paulo|Dallas|Houston|Philadelphia|Pittsburgh|Portland|San Jose|Palo Alto|Mountain View|Sunnyvale|Menlo Park|NYC|Minneapolis|Phoenix|Vienna|Prague|Zurich|Stockholm|Copenhagen|Budapest|Athens|Limassol|Nicosia|Tokyo|Seoul|Shanghai|Beijing|Bangkok|Kuala Lumpur|Manila)\b|\bUS only\b/i;
-const VARIABLE_PAY = /\b(?:OTE|on[- ]target earnings?|commissions?|uncapped|total (?:cash|compensation|target|comp)|variable (?:pay|compensation|comp))\b/i;
 const ISRAEL_COUNTRY = /^(?:IL|ISR|Israel)$/i;
 const unsafePostedSalaryScope = (p) => {
   if (!isPlainObject(p)) return false;
-  // Structured scope: an explicit non-Israeli country or place means the range is not for the Israeli posting.
+  // The producer must state that the range is scoped to the Israeli posting and is base pay. Anything else is unverified.
+  if (p.scope !== 'israel' || p.compensationBasis !== 'base') return true;
+  // Structured place fields, when present, must not contradict the scope.
   if (typeof p.country === 'string' && p.country.trim() && !ISRAEL_COUNTRY.test(p.country.trim())) return true;
-  if (typeof p.location === 'string' && NON_ISRAELI_PLACE.test(p.location)) return true;
-  // No evidence text: the scope and compensation basis cannot be verified, so the range is not published.
-  if (typeof p.evidence !== 'string' || !p.evidence.trim()) return true;
-  return NON_ISRAELI_PLACE.test(p.evidence) || VARIABLE_PAY.test(p.evidence);
+  if (typeof p.location === 'string' && p.location.trim()) {
+    const loc = p.location.trim();
+    if (NON_ISRAELI_PLACE.test(loc)) return true;
+    if (!ISRAEL_COUNTRY.test(loc) && normalizeCity(loc).city === null) return true; // an unrecognized place (e.g. San Diego) is not Israeli
+  }
+  // Defense in depth on the evidence excerpt.
+  if (typeof p.evidence === 'string' && NON_ISRAELI_PLACE.test(p.evidence)) return true;
+  return false;
 };
 const rejectedSalaryScopes = { postedSalary: 0 };
 const jobs = israeliRows.map(j => {
@@ -311,7 +316,7 @@ const jobs = israeliRows.map(j => {
 for (const [name, n] of Object.entries(rejectedSalaryShapes)) {
   if (n > 0) console.warn(`convert_jobs: dropped ${n} ${name} value(s) that were not objects`);
 }
-if (rejectedSalaryScopes.postedSalary > 0) console.warn(`convert_jobs: dropped ${rejectedSalaryScopes.postedSalary} postedSalary value(s) scoped to a non-Israeli location or variable pay`);
+if (rejectedSalaryScopes.postedSalary > 0) console.warn(`convert_jobs: dropped ${rejectedSalaryScopes.postedSalary} postedSalary value(s) without a verified Israeli scope and base compensation basis`);
 
 const payload = {
   // Versioned data contract with the frontend (jobsData.ts validates it).
