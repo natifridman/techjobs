@@ -372,6 +372,19 @@ test('conversion drops posted ranges scoped to a non-Israeli location or variabl
       row(3, 'Salary range (OTE): $90,000 - $110,000 per year'),
       row(4, 'Salary range $90,000 - $110,000 plus commission'),
       row(5, 'The base salary range for this role is $90,000 - $110,000.'),
+      {
+        company: 'Acme', title: 'Vancouver-only range', url: 'https://jobs.example.com/vancouver', city: 'Tel Aviv',
+        location: 'Tel Aviv or Vancouver, Canada',
+        description: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.',
+        postedSalary: { min: 90000, max: 110000, currency: 'CAD', period: 'year', evidence: 'For candidates based in Vancouver, the base salary is CAD 90,000 to CAD 110,000 a year.' },
+      },
+      {
+        company: 'Acme', title: 'Boston-only range with no evidence field', url: 'https://jobs.example.com/boston', city: 'Tel Aviv',
+        location: 'Tel Aviv or Boston, USA',
+        description: 'Boston compensation is USD 90,000 to USD 110,000 annually.',
+        postedSalary: { min: 90000, max: 110000, currency: 'USD', period: 'year', country: 'US', location: 'Boston' },
+      },
+      row(8, ''),
     ]));
     const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
     assert.equal(r.status, 0);
@@ -381,7 +394,10 @@ test('conversion drops posted ranges scoped to a non-Israeli location or variabl
     assert.equal('postedSalary' in jobs[2], false);
     assert.equal('postedSalary' in jobs[3], false);
     assert.deepEqual(jobs[4].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year' });
-    assert.match(r.stderr, /dropped 4 postedSalary value\(s\) scoped to a non-Israeli location or variable pay/);
+    assert.equal('postedSalary' in jobs[5], false, 'Vancouver-only range must be omitted');
+    assert.equal('postedSalary' in jobs[6], false, 'Boston range without evidence must be omitted');
+    assert.equal('postedSalary' in jobs[7], false, 'range with empty evidence must be omitted');
+    assert.match(r.stderr, /dropped 7 postedSalary value\(s\) scoped to a non-Israeli location or variable pay/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
