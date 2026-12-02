@@ -25,6 +25,9 @@ export interface PostedSalary {
   max: number;
   currency: string;
   period: 'year' | 'month' | 'week' | 'day' | 'hour' | 'unspecified';
+  // Producer-verified: the range covers the Israeli posting and is base pay. Kept so the check survives publish and reload.
+  scope: 'israel';
+  compensationBasis: 'base';
 }
 
 export interface Job {
@@ -243,7 +246,7 @@ function cleanPostedSalary(value: unknown): PostedSalary | null {
   // An omitted or 'unspecified' period is unknown; any other explicit unit must be one the card can state.
   if (v.period !== undefined && v.period !== null && v.period !== 'unspecified' && (typeof v.period !== 'string' || !POSTED_PERIODS.has(v.period))) return null;
   const period = (typeof v.period === 'string' && POSTED_PERIODS.has(v.period) ? v.period : 'unspecified') as PostedSalary['period'];
-  return { min, max, currency: v.currency, period };
+  return { min, max, currency: v.currency, period, scope: 'israel', compensationBasis: 'base' };
 }
 
 function stringArray(value: unknown): string[] {
