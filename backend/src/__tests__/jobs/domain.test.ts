@@ -197,11 +197,11 @@ describe('posted salary and rough tier boundary', () => {
   });
   it('never keeps description evidence on a posted range', () => {
     const kept = parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'Private excerpt' } }).postedSalary;
-    expect(kept).toEqual({ min: 1, max: 2, currency: 'USD', period: 'year' });
+    expect(kept).toEqual({ min: 1, max: 2, currency: 'USD', period: 'year', scope: 'israel', compensationBasis: 'base' });
   });
   it('keeps a posted range only with a verified Israeli scope and base compensation basis', () => {
     const base = { min: 90000, max: 110000, currency: 'USD', period: 'year' };
-    expect(parse({ postedSalary: { ...base, scope: 'israel', compensationBasis: 'base' } }).postedSalary).toEqual(base);
+    expect(parse({ postedSalary: { ...base, scope: 'israel', compensationBasis: 'base' } }).postedSalary).toEqual({ ...base, scope: 'israel', compensationBasis: 'base' });
     for (const bad of [{}, { scope: 'israel' }, { compensationBasis: 'base' }, { scope: 'US', compensationBasis: 'base' }, { scope: 'israel', compensationBasis: 'includes_variable' }, { scope: 'unknown', compensationBasis: 'base' }]) {
       expect(parse({ postedSalary: { ...base, ...bad } }).postedSalary).toBeUndefined();
     }
@@ -252,7 +252,7 @@ describe('salary boundary: second review cases', () => {
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 3 } }).salaryEstimate).toMatchObject({ rolesUsed: 3 });
   });
   it('keeps a large annual range in a high-denomination currency', () => {
-    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' } }).postedSalary).toEqual({ min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' } }).postedSalary).toEqual({ min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year', scope: 'israel', compensationBasis: 'base' });
     expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: Infinity, currency: 'USD', period: 'year' } }).postedSalary).toBeUndefined();
   });
   it('drops placeholder or unknown currencies', () => {
