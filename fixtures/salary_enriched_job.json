@@ -17,6 +17,7 @@
     },
     "postedSalary": {
       "min": 35000, "max": 45000, "currency": "ILS", "period": "month",
+      "scope": "israel", "compensationBasis": "base",
       "evidence": "Salary range: 35,000 to 45,000 ILS per month."
     }
   },
