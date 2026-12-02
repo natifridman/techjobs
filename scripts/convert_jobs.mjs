@@ -232,10 +232,16 @@ const publicPostedSalary = ({ min, max, currency, period }) => ({ min, max, curr
 // names a non-Israeli place or "US only", or ties the range to variable pay (OTE, commission, total
 // compensation), the range is not safely attributable to the Israeli posting as base pay, so the
 // converter drops it and counts the drop. Defense in depth: the producer already omits these ranges.
-const NON_ISRAELI_PLACE = /\b(?:United States|U\.?S\.?A?\.?|Canada|Ireland|Germany|Bulgaria|Poland|Romania|Ukraine|UK|United Kingdom|England|Europe|India|Spain|France|Netherlands|Portugal|Serbia|Cyprus|Greece|Australia|New York|San Francisco|California|Seattle|Austin|Boston|London|Toronto|Berlin|Raleigh|Texas|Colorado|Illinois|Washington|Austria|Italy|Czech Republic|Czechia|Switzerland|Sweden|Belgium|Denmark|Hungary|Mexico|Brazil|Singapore|Japan|Hong Kong|Dubai|UAE|Lithuania|Latvia|Estonia|Slovakia|Croatia|Turkey|Finland|Norway|Argentina|Colombia|Chicago|Miami|Atlanta|Denver|Los Angeles)\b|\bUS only\b/i;
+const NON_ISRAELI_PLACE = /\b(?:United States|U\.?S\.?A?\.?|Canada|Ireland|Germany|Bulgaria|Poland|Romania|Ukraine|UK|United Kingdom|England|Europe|India|Spain|France|Netherlands|Portugal|Serbia|Cyprus|Greece|Australia|New York|San Francisco|California|Seattle|Austin|Boston|London|Toronto|Berlin|Raleigh|Texas|Colorado|Illinois|Washington|Austria|Italy|Czech Republic|Czechia|Switzerland|Sweden|Belgium|Denmark|Hungary|Mexico|Brazil|Singapore|Japan|Hong Kong|Dubai|UAE|Lithuania|Latvia|Estonia|Slovakia|Croatia|Turkey|Finland|Norway|Argentina|Colombia|Chicago|Miami|Atlanta|Denver|Los Angeles|Vancouver|Montreal|Ottawa|Calgary|Dublin|Paris|Amsterdam|Munich|Warsaw|Sofia|Bucharest|Kyiv|Kiev|Madrid|Barcelona|Lisbon|Sydney|Melbourne|Bangalore|Bengaluru|Pune|Mumbai|Delhi|Mexico City|S[aã]o Paulo|Dallas|Houston|Philadelphia|Pittsburgh|Portland|San Jose|Palo Alto|Mountain View|Sunnyvale|Menlo Park|NYC|Minneapolis|Phoenix|Vienna|Prague|Zurich|Stockholm|Copenhagen|Budapest|Athens|Limassol|Nicosia|Tokyo|Seoul|Shanghai|Beijing|Bangkok|Kuala Lumpur|Manila)\b|\bUS only\b/i;
 const VARIABLE_PAY = /\b(?:OTE|on[- ]target earnings?|commissions?|uncapped|total (?:cash|compensation|target|comp)|variable (?:pay|compensation|comp))\b/i;
+const ISRAEL_COUNTRY = /^(?:IL|ISR|Israel)$/i;
 const unsafePostedSalaryScope = (p) => {
-  if (!isPlainObject(p) || typeof p.evidence !== 'string') return false;
+  if (!isPlainObject(p)) return false;
+  // Structured scope: an explicit non-Israeli country or place means the range is not for the Israeli posting.
+  if (typeof p.country === 'string' && p.country.trim() && !ISRAEL_COUNTRY.test(p.country.trim())) return true;
+  if (typeof p.location === 'string' && NON_ISRAELI_PLACE.test(p.location)) return true;
+  // No evidence text: the scope and compensation basis cannot be verified, so the range is not published.
+  if (typeof p.evidence !== 'string' || !p.evidence.trim()) return true;
   return NON_ISRAELI_PLACE.test(p.evidence) || VARIABLE_PAY.test(p.evidence);
 };
 const rejectedSalaryScopes = { postedSalary: 0 };
