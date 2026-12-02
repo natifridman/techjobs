@@ -165,6 +165,7 @@ describe('salary estimate boundary', () => {
     expect(parse({ ...good, role: '  ' })).toBeNull();
     expect(parse({ ...good, level: null })).toBeNull();
     expect(parse({ ...good, basis: 'role_all_levels', level: null })).toMatchObject({ basis: 'role_all_levels', level: null });
+    expect(parse({ ...good, basis: 'role_all_levels', level: 'Senior' })).toBeNull(); // conflicting cohort: all levels with a level
     expect(parse({ ...good, basis: 'role_all_levels', role: '' , level: null })).toBeNull();
   });
   it('drops malformed, unordered or undated estimates', () => {
@@ -195,13 +196,20 @@ describe('posted salary and rough tier boundary', () => {
     expect(parse({ salaryEstimate: { ...rough, family: '  ' } }).salaryEstimate).toBeUndefined();
   });
   it('never keeps description evidence on a posted range', () => {
-    const kept = parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'Private excerpt' } }).postedSalary;
+    const kept = parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: 2, currency: 'USD', period: 'year', evidence: 'Private excerpt' } }).postedSalary;
     expect(kept).toEqual({ min: 1, max: 2, currency: 'USD', period: 'year' });
   });
+  it('keeps a posted range only with a verified Israeli scope and base compensation basis', () => {
+    const base = { min: 90000, max: 110000, currency: 'USD', period: 'year' };
+    expect(parse({ postedSalary: { ...base, scope: 'israel', compensationBasis: 'base' } }).postedSalary).toEqual(base);
+    for (const bad of [{}, { scope: 'israel' }, { compensationBasis: 'base' }, { scope: 'US', compensationBasis: 'base' }, { scope: 'israel', compensationBasis: 'includes_variable' }, { scope: 'unknown', compensationBasis: 'base' }]) {
+      expect(parse({ postedSalary: { ...base, ...bad } }).postedSalary).toBeUndefined();
+    }
+  });
   it('keeps a posted range and drops bad ones', () => {
-    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'USD', period: 'year' } }).postedSalary).toMatchObject({ min: 1, max: 2 });
-    expect(parse({ postedSalary: { min: 5, max: 2, currency: 'USD' } }).postedSalary).toBeUndefined();
-    expect(parse({ postedSalary: { min: 1, max: 2, currency: 'dollars' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: 2, currency: 'USD', period: 'year' } }).postedSalary).toMatchObject({ min: 1, max: 2 });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 5, max: 2, currency: 'USD' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: 2, currency: 'dollars' } }).postedSalary).toBeUndefined();
     expect(parse({ postedSalary: 'x' }).postedSalary).toBeUndefined();
   });
 });
@@ -244,17 +252,17 @@ describe('salary boundary: second review cases', () => {
     expect(parse({ salaryEstimate: { ...rough, rolesUsed: 3 } }).salaryEstimate).toMatchObject({ rolesUsed: 3 });
   });
   it('keeps a large annual range in a high-denomination currency', () => {
-    expect(parse({ postedSalary: { min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' } }).postedSalary).toEqual({ min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' });
-    expect(parse({ postedSalary: { min: 1, max: Infinity, currency: 'USD', period: 'year' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' } }).postedSalary).toEqual({ min: 90_000_000, max: 120_000_000, currency: 'KRW', period: 'year' });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 1, max: Infinity, currency: 'USD', period: 'year' } }).postedSalary).toBeUndefined();
   });
   it('drops placeholder or unknown currencies', () => {
-    for (const bad of ['TBD', 'XXX', 'usd', 5]) expect(parse({ postedSalary: { min: 800, max: 950, currency: bad, period: 'hour' } }).postedSalary).toBeUndefined();
+    for (const bad of ['TBD', 'XXX', 'usd', 5]) expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: bad, period: 'hour' } }).postedSalary).toBeUndefined();
   });
   it('keeps an explicit pay period and drops an uninterpretable one', () => {
-    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'day' } }).postedSalary).toMatchObject({ period: 'day' });
-    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'week' } }).postedSalary).toMatchObject({ period: 'week' });
-    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS' } }).postedSalary).toMatchObject({ period: 'unspecified' });
-    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'fortnight' } }).postedSalary).toBeUndefined();
-    expect(parse({ postedSalary: { min: 800, max: 950, currency: 'ILS', period: 7 } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: 'ILS', period: 'day' } }).postedSalary).toMatchObject({ period: 'day' });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: 'ILS', period: 'week' } }).postedSalary).toMatchObject({ period: 'week' });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: 'ILS' } }).postedSalary).toMatchObject({ period: 'unspecified' });
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: 'ILS', period: 'fortnight' } }).postedSalary).toBeUndefined();
+    expect(parse({ postedSalary: { scope: 'israel', compensationBasis: 'base', min: 800, max: 950, currency: 'ILS', period: 7 } }).postedSalary).toBeUndefined();
   });
 });
