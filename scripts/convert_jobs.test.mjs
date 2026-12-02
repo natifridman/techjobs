@@ -380,15 +380,19 @@ test('conversion drops posted ranges without a verified Israeli scope and base c
       row(10, { ...ok, location: 'Tel Aviv' }),                                // Israeli location: survives
       row(11, { ...ok, evidence: 'Base salary ILS 35,000-45,000 per month plus a separate commission.' }), // base, separate commission: survives
     ];
+    rows.push(row(12, { ...ok, location: 'Tel Aviv / San Diego' }));                                  // restriction includes a foreign place
+    rows.push(row(13, { ...ok, location: 'Haifa' }, { cities: ['Tel Aviv', 'Haifa'] }));              // Haifa-only on a Tel Aviv/Haifa listing
+    rows.push(row(14, { ...ok, location: 'Tel Aviv, Haifa' }, { cities: ['Tel Aviv', 'Haifa'] }));    // covers every displayed city: survives
+    rows.push(row(15, { ...ok, location: 'Israel' }, { cities: ['Tel Aviv', 'Haifa'] }));             // whole country: survives
     fs.writeFileSync(input, JSON.stringify(rows));
     const r = spawnSync(process.execPath, ['scripts/convert_jobs.mjs', input, output], { encoding: 'utf8' });
     assert.equal(r.status, 0);
     const jobs = JSON.parse(fs.readFileSync(output, 'utf8')).jobs;
     const kept = jobs.map((j) => 'postedSalary' in j);
-    assert.deepEqual(kept, [true, false, false, false, false, false, false, false, false, true, true]);
+    assert.deepEqual(kept, [true, false, false, false, false, false, false, false, false, true, true, false, false, true, true]);
     assert.deepEqual(jobs[0].postedSalary, { min: 90000, max: 110000, currency: 'USD', period: 'year', scope: 'israel', compensationBasis: 'base' });
     assert.equal('evidence' in jobs[10].postedSalary, false);
-    assert.match(r.stderr, /dropped 8 postedSalary value\(s\) without a verified Israeli scope and base compensation basis/);
+    assert.match(r.stderr, /dropped 10 postedSalary value\(s\) without a verified Israeli scope and base compensation basis/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
