@@ -211,6 +211,8 @@ function cleanSalaryEstimate(value: unknown, feedDate: string): SalaryEstimate |
   const level = typeof v.level === 'string' ? cleanString(v.level).trim() : '';
   if (v.basis === 'role_and_level' && (role === '' || level === '')) return null;
   if (v.basis === 'role_all_levels' && role === '') return null;
+  // An all-levels estimate must not carry a level: a conflicting cohort record is dropped.
+  if (v.basis === 'role_all_levels' && level !== '') return null;
   const family = typeof v.family === 'string' ? cleanString(v.family).trim() : '';
   if (v.basis === 'family_rough' && family === '') return null;
   const out: SalaryEstimate = {
@@ -245,6 +247,8 @@ function cleanPostedSalary(value: unknown): PostedSalary | null {
   const min = num(v.min), max = num(v.max);
   if (min === null || max === null || min >= max) return null;
   if (typeof v.currency !== 'string' || !POSTED_CURRENCIES.has(v.currency)) return null;
+  // Verified scope and basis: the range must be explicitly scoped to the Israeli posting and be base pay. Unknown or other values are dropped.
+  if (v.scope !== 'israel' || v.compensationBasis !== 'base') return null;
   // An omitted or 'unspecified' period is unknown; any other explicit unit must be one the card can state.
   if (v.period !== undefined && v.period !== null && v.period !== 'unspecified' && (typeof v.period !== 'string' || !POSTED_PERIODS.has(v.period))) return null;
   const period = (typeof v.period === 'string' && POSTED_PERIODS.has(v.period) ? v.period : 'unspecified') as PostedSalary['period'];
