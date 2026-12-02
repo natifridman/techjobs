@@ -44,18 +44,18 @@ describe('JobCard salary block', () => {
     expect(screen.queryByTestId('salary-estimate')).toBeNull();
   });
   it('shows an employer-posted range separately, with its currency and period', () => {
-    view({ ...base, postedSalary: { min: 190000, max: 240000, currency: 'USD', period: 'year' } });
+    view({ ...base, postedSalary: { min: 190000, max: 240000, currency: 'USD', period: 'year', scope: 'israel', compensationBasis: 'base' } });
     const box = screen.getByTestId('posted-salary');
     expect(box.textContent).toContain('Salary posted by the employer');
     expect(box.textContent).toContain('$190,000 to $240,000 per year');
     expect(screen.queryByTestId('salary-estimate')).toBeNull();
   });
   it('keeps an explicit daily period on the card', () => {
-    view({ ...base, postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'day' } });
+    view({ ...base, postedSalary: { min: 800, max: 950, currency: 'ILS', period: 'day', scope: 'israel', compensationBasis: 'base' } });
     expect(screen.getByTestId('posted-salary').textContent).toContain('per day');
   });
   it('hides the period when the description does not state one', () => {
-    view({ ...base, postedSalary: { min: 110000, max: 140000, currency: 'USD', period: 'unspecified' } });
+    view({ ...base, postedSalary: { min: 110000, max: 140000, currency: 'USD', period: 'unspecified', scope: 'israel', compensationBasis: 'base' } });
     expect(screen.getByTestId('posted-salary').textContent).not.toContain('per ');
   });
   it('renders the shared fixture job with its amounts, role and level, and without the description excerpt', () => {
